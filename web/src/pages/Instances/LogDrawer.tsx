@@ -1,11 +1,11 @@
 import { createEffect, createSignal, onSettled } from 'solid-js'
 
-import type { InstanceView } from '../types'
+import type { InstanceView } from '@/types'
 
-import { api } from '../api'
-import * as d from '../styles/drawer.css'
-import * as f from '../styles/form.css'
-import * as u from '../styles/ui.css'
+import { instancesApi } from '@/api/instances'
+import * as d from '@/pages/Instances/LogDrawer.css'
+import * as f from '@/styles/form.css'
+import * as u from '@/styles/ui.css'
 
 interface Props {
   inst: InstanceView
@@ -20,7 +20,7 @@ export default function LogDrawer(props: Props) {
 
   const load = async () => {
     try {
-      const res = await api.logs(props.inst.id, 400)
+      const res = await instancesApi.logs(props.inst.id, 400)
       setContent(res.exists ? res.content || '(日志为空)' : '(该实例还没有启动过，暂无日志)')
       setLogPath(res.path)
     } catch (err) {

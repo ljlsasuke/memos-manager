@@ -1,5 +1,6 @@
 import solid from '@solidjs/vite-plugin'
 import { vanillaExtractPlugin } from '@vanilla-extract/vite-plugin'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
@@ -10,6 +11,12 @@ export default defineConfig({
       identifiers: process.env.NODE_ENV === 'production' ? 'short' : 'debug',
     }),
   ],
+  resolve: {
+    alias: {
+      // src 内部一律用 "@/..." 绝对路径引用
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+    },
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,

@@ -2,20 +2,32 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
-import type { Instance } from './types'
+import type { Instance, ManagerState } from './types'
 
-import { MEMOS_DEFAULT_PORT, STATE_FILE, defaultDataDir, defaultExe } from './config'
+import { MEMOS_DEFAULT_PORT, STATE_FILE, defaultDataDir, detectMemosExe } from './config'
 
-interface StateFile {
-  version: number
-  instances: Instance[]
-}
-
-async function readState(): Promise<Instance[] | null> {
+async function readState(): Promise<ManagerState | null> {
   if (!existsSync(STATE_FILE)) return null
   try {
-    const parsed = JSON.parse(await readFile(STATE_FILE, 'utf8')) as StateFile
-    return Array.isArray(parsed.instances) ? parsed.instances : []
+    const raw = JSON.parse(await readFile(STATE_FILE, 'utf8')) as Partial<ManagerState>
+    if (!Array.isArray(raw.instances)) return null
+    // 旧格式（每实例带 exe）不兼容：只取仍有效的字段，全局路径缺失时重新探测
+    return {
+      version: 2,
+      memosExe: typeof raw.memosExe === 'string' ? raw.memosExe : detectMemosExe(),
+      instances: raw.instances.map((i) => {
+        const { id, name, dataDir, port, noArgs, autoStart, createdAt } = i as Partial<Instance>
+        return {
+          id: id ?? crypto.randomUUID(),
+          name: name ?? '实例',
+          dataDir: dataDir ?? defaultDataDir(),
+          port: port ?? MEMOS_DEFAULT_PORT,
+          noArgs: Boolean(noArgs),
+          autoStart: Boolean(autoStart),
+          createdAt: createdAt ?? new Date().toISOString(),
+        }
+      }),
+    }
   } catch (err) {
     // 状态文件损坏：备份后重新开始，避免整个管理器起不来
     await rename(STATE_FILE, `${STATE_FILE}.broken-${Date.now()}`).catch(() => {})
@@ -24,10 +36,10 @@ async function readState(): Promise<Instance[] | null> {
   }
 }
 
-export async function saveState(instances: Instance[]): Promise<void> {
+export async function saveState(state: ManagerState): Promise<void> {
   await mkdir(dirname(STATE_FILE), { recursive: true })
   const tmp = `${STATE_FILE}.${process.pid}.tmp`
-  await writeFile(tmp, JSON.stringify({ version: 1, instances }, null, 2), 'utf8')
+  await writeFile(tmp, JSON.stringify(state, null, 2), 'utf8')
   await rename(tmp, STATE_FILE)
 }
 
@@ -38,17 +50,20 @@ export function seedDefaultInstance(): Instance {
     name: '默认实例',
     dataDir: defaultDataDir(),
     port: MEMOS_DEFAULT_PORT,
-    exe: defaultExe(),
     noArgs: true,
     autoStart: false,
     createdAt: new Date().toISOString(),
   }
 }
 
-export async function loadState(): Promise<Instance[]> {
+export async function loadState(): Promise<ManagerState> {
   const existing = await readState()
-  if (existing !== null) return existing
-  const seeded = [seedDefaultInstance()]
+  if (existing) return existing
+  const seeded: ManagerState = {
+    version: 2,
+    memosExe: detectMemosExe(),
+    instances: [seedDefaultInstance()],
+  }
   await saveState(seeded)
   return seeded
 }

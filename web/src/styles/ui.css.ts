@@ -1,6 +1,6 @@
 import { keyframes, style } from '@vanilla-extract/css'
 
-import { vars } from './theme.css'
+import { vars } from '@/styles/theme.css'
 
 const pulse = keyframes({
   '50%': { opacity: 0.35 },
@@ -11,6 +11,18 @@ const pulse = keyframes({
 export const mono = style({
   fontFamily: "ui-monospace, SFMono-Regular, 'Cascadia Code', Consolas, monospace",
   fontSize: '12.5px',
+})
+
+/** 图标容器：尺寸由 --icon-size 控制，颜色继承文字色 */
+export const icon = style({
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  width: 'var(--icon-size, 14px)',
+  height: 'var(--icon-size, 14px)',
+  flex: '0 0 auto',
+  color: 'inherit',
+  lineHeight: 0,
 })
 
 export const ellipsis = style({
@@ -261,6 +273,31 @@ export const bannerOk = style([
     color: '#0b7048',
   },
 ])
+
+export const bannerWarn = style([
+  bannerBase,
+  {
+    backgroundColor: 'rgba(185, 123, 18, 0.09)',
+    border: '1px solid rgba(185, 123, 18, 0.28)',
+    color: '#8a5a00',
+  },
+])
+
+/** 顶栏里可点击的纯文字入口（如 memos 路径） */
+export const textLink = style({
+  background: 'none',
+  border: 'none',
+  font: 'inherit',
+  color: 'inherit',
+  padding: 0,
+  cursor: 'pointer',
+  selectors: {
+    '&:hover': {
+      color: vars.color.accent,
+      textDecoration: 'underline',
+    },
+  },
+})
 
 /* ---------- 遮罩 ---------- */
 

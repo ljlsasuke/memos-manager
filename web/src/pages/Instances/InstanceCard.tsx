@@ -1,9 +1,9 @@
 import { createMemo, Show } from 'solid-js'
 
-import type { InstanceView } from '../types'
+import type { InstanceView } from '@/types'
 
-import * as c from '../styles/card.css'
-import * as u from '../styles/ui.css'
+import * as c from '@/pages/Instances/InstanceCard.css'
+import * as u from '@/styles/ui.css'
 
 const LABEL: Record<InstanceView['status'], string> = {
   running: '运行中',

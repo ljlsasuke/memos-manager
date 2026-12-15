@@ -1,25 +1,32 @@
-import { existsSync } from 'node:fs'
-import { dirname, join, resolve, sep } from 'node:path'
+import { existsSync, readdirSync, statSync } from 'node:fs'
+import { dirname, join, parse, resolve, sep } from 'node:path'
 
-import type { Instance, SystemInfo } from './types'
+import type { Instance, ManagerState, SystemInfo } from './types'
 
-import {
-  HOME,
-  MANAGER_HOST,
-  MANAGER_PORT,
-  MEMOS_DEFAULT_PORT,
-  defaultDataDir,
-  defaultExe,
-  findWebDist,
-} from './config'
+import { HOME, MANAGER_HOST, MANAGER_PORT, MEMOS_DEFAULT_PORT, defaultDataDir, findWebDist } from './config'
 import * as manager from './manager'
 import * as plat from './platform'
 import * as store from './store'
 
 const webDist = findWebDist()
-let instances: Instance[] = await store.loadState()
+let state: ManagerState = await store.loadState()
 
-const persist = () => store.saveState(instances)
+manager.configure({ memosExe: state.memosExe })
+
+const persist = () => store.saveState(state)
+
+/** --version 结果缓存，避免每次 /api/system 都起一个进程 */
+const versionCache = { path: '', version: null as string | null, at: 0 }
+
+function memoVersion(exe: string): string | null {
+  if (!exe || !existsSync(exe)) return null
+  if (versionCache.path === exe && Date.now() - versionCache.at < 30_000) return versionCache.version
+  const result = manager.verifyExe(exe)
+  versionCache.path = exe
+  versionCache.version = result.ok ? result.version : null
+  versionCache.at = Date.now()
+  return versionCache.version
+}
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -49,22 +56,24 @@ function isInside(parent: string, child: string): boolean {
   return c === p || c.startsWith(p + sep) || c.startsWith(p + '/') || c.startsWith(p + '\\')
 }
 
-async function systemInfo(): Promise<SystemInfo> {
-  const exe = defaultExe()
+function systemInfo(): SystemInfo {
+  const exe = state.memosExe
+  const exists = Boolean(exe) && existsSync(exe)
   return {
     platform: process.platform,
     managerPort: MANAGER_PORT,
     managerHost: MANAGER_HOST,
     home: HOME,
-    defaultExe: exe,
+    memosExe: exe,
+    memosExists: exists,
+    memosVersion: exists ? memoVersion(exe) : null,
     defaultDataDir: defaultDataDir(),
     defaultPort: MEMOS_DEFAULT_PORT,
     webDist,
-    memosExists: Boolean(exe) && existsSync(exe),
   }
 }
 
-/** 校验并归一化一条实例配置；返回错误消息字符串表示校验失败 */
+/** 校验并归一化一条实例配置 */
 async function normalize(
   input: Record<string, unknown>,
   current: Instance | null,
@@ -72,8 +81,6 @@ async function normalize(
   const name = String(input.name ?? current?.name ?? '').trim() || '新实例'
   const noArgs = 'noArgs' in input ? Boolean(input.noArgs) : (current?.noArgs ?? false)
   const autoStart = 'autoStart' in input ? Boolean(input.autoStart) : (current?.autoStart ?? false)
-  const exeRaw = String(input.exe ?? current?.exe ?? '').trim() || defaultExe()
-  const exe = exeRaw ? resolve(exeRaw) : ''
 
   let port = Number(input.port ?? current?.port ?? MEMOS_DEFAULT_PORT)
   let dataDir = String(input.dataDir ?? current?.dataDir ?? '').trim()
@@ -92,10 +99,7 @@ async function normalize(
     }
   }
 
-  if (!exe) return { ok: false, error: '请填写 memos 可执行文件路径' }
-  if (!existsSync(exe)) return { ok: false, error: `memos 可执行文件不存在：${exe}` }
-
-  const others = instances.filter((i) => i.id !== current?.id)
+  const others = state.instances.filter((i) => i.id !== current?.id)
   for (const other of others) {
     const eff = manager.effective(other)
     if (eff.port === port) {
@@ -125,7 +129,6 @@ async function normalize(
       name,
       port,
       dataDir,
-      exe,
       noArgs,
       autoStart,
       createdAt: current?.createdAt ?? new Date().toISOString(),
@@ -133,12 +136,87 @@ async function normalize(
   }
 }
 
+/** 目录浏览：给“设置 memos.exe”用（Windows 上浏览器拿不到本地路径，只能服务端列） */
+function listDir(raw: string) {
+  const dir = raw ? resolve(raw) : ''
+
+  if (!dir) {
+    if (process.platform === 'win32') {
+      const drives: string[] = []
+      for (const letter of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
+        const root = `${letter}:\\`
+        try {
+          if (statSync(root).isDirectory()) drives.push(root)
+        } catch {
+          /* 不存在的盘符 */
+        }
+      }
+      return { dir: '', parent: null as string | null, dirs: drives, files: [] as string[] }
+    }
+    return { dir: '', parent: null as string | null, dirs: ['/'], files: [] as string[] }
+  }
+
+  const stat = statSync(dir)
+  if (!stat.isDirectory()) throw new Error(`不是目录：${dir}`)
+
+  const entries = readdirSync(dir, { withFileTypes: true })
+  const dirs = entries
+    .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+    .map((e) => e.name)
+    .toSorted((a, b) => a.localeCompare(b))
+  const files = entries
+    .filter((e) => e.isFile() && (/\.exe$/i.test(e.name) || e.name === 'memos'))
+    .map((e) => e.name)
+    .toSorted((a, b) => a.localeCompare(b))
+
+  const root = parse(dir).root
+  const parent = dir === root ? null : dirname(dir)
+  return { dir, parent, dirs, files }
+}
+
 async function handleApi(req: Request, url: URL): Promise<Response> {
   const segs = url.pathname.split('/').filter(Boolean) // ["api", ...]
   const method = req.method.toUpperCase()
   const [, resource, id, action] = segs
 
-  if (resource === 'system' && method === 'GET') return json(await systemInfo())
+  if (resource === 'system' && method === 'GET') return json(systemInfo())
+
+  if (resource === 'config' && method === 'PATCH') {
+    const body = await readJson(req)
+    const raw = String(body.memosExe ?? '').trim()
+    if (!raw) {
+      state = { ...state, memosExe: '' }
+      manager.configure({ memosExe: '' })
+      await persist()
+      return json(systemInfo())
+    }
+    const exe = resolve(raw)
+    const check = manager.verifyExe(exe)
+    if (!check.ok) return fail(`这个路径不可用：${check.error}`)
+    state = { ...state, memosExe: exe }
+    manager.configure({ memosExe: exe })
+    await persist()
+    versionCache.path = exe
+    versionCache.version = check.version
+    versionCache.at = Date.now()
+    return json(systemInfo())
+  }
+
+  if (resource === 'config' && id === 'verify' && method === 'POST') {
+    const body = await readJson(req)
+    const raw = String(body.memosExe ?? '').trim()
+    if (!raw) return fail('请先填写路径')
+    return json(manager.verifyExe(resolve(raw)))
+  }
+
+  if (resource === 'fs' && method === 'GET') {
+    const dir = url.searchParams.get('dir') ?? ''
+    try {
+      return json(listDir(dir))
+    } catch (err) {
+      return fail((err as Error).message)
+    }
+  }
 
   if (resource === 'port' && id === 'free' && method === 'GET') {
     const from = Number(url.searchParams.get('from') ?? url.searchParams.get('start') ?? MEMOS_DEFAULT_PORT)
@@ -153,19 +231,19 @@ async function handleApi(req: Request, url: URL): Promise<Response> {
   if (resource !== 'instances') return fail('未知接口', 404)
 
   if (!id) {
-    if (method === 'GET') return json(await manager.listViews(instances))
+    if (method === 'GET') return json(await manager.listViews(state.instances))
     if (method === 'POST') {
       const body = await readJson(req)
       const result = await normalize(body, null)
       if (!result.ok) return fail(result.error)
-      instances = [...instances, result.value]
+      state = { ...state, instances: [...state.instances, result.value] }
       await persist()
       return json(await manager.view(result.value), 201)
     }
     return fail('不支持的方法', 405)
   }
 
-  const target = instances.find((i) => i.id === id)
+  const target = state.instances.find((i) => i.id === id)
   if (!target) return fail('实例不存在', 404)
 
   if (action === 'start' && method === 'POST') {
@@ -193,7 +271,7 @@ async function handleApi(req: Request, url: URL): Promise<Response> {
     const body = await readJson(req)
     const result = await normalize(body, target)
     if (!result.ok) return fail(result.error)
-    instances = instances.map((i) => (i.id === id ? result.value : i))
+    state = { ...state, instances: state.instances.map((i) => (i.id === id ? result.value : i)) }
     await persist()
     return json(await manager.view(result.value))
   }
@@ -209,7 +287,7 @@ async function handleApi(req: Request, url: URL): Promise<Response> {
       const { rm } = await import('node:fs/promises')
       await rm(dir, { recursive: true, force: true }).catch(() => {})
     }
-    instances = instances.filter((i) => i.id !== id)
+    state = { ...state, instances: state.instances.filter((i) => i.id !== id) }
     await persist()
     manager.forget(id)
     return json({ ok: true })
@@ -289,8 +367,12 @@ const server = Bun.serve({
 
 console.log(`Memos Manager 已启动  →  http://${MANAGER_HOST}:${server.port}`)
 console.log(`  状态目录: ${HOME}`)
-console.log(`  memos:   ${defaultExe() || '(未找到，请在实例里手动指定)'}`)
+console.log(`  memos:   ${state.memosExe || '(未配置，请在界面「设置」里指定)'}`)
 console.log(`  前端产物: ${webDist ?? '(未构建，开发模式请用 vite)'}`)
 
-await manager.adoptOrphans(instances)
-await manager.autoStart(instances)
+await manager.adoptOrphans(state.instances)
+if (state.memosExe && existsSync(state.memosExe)) {
+  await manager.autoStart(state.instances)
+} else if (state.instances.some((i) => i.autoStart)) {
+  console.warn('  未配置 memos.exe，跳过 autoStart')
+}

@@ -1,6 +1,6 @@
 import { globalStyle } from '@vanilla-extract/css'
 
-import { vars } from './theme.css'
+import { vars } from '@/styles/theme.css'
 
 /* 这里只放「真正全局」的元素选择器：重置、文档级元素、表单控件默认态 */
 

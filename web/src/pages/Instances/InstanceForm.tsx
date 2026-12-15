@@ -1,10 +1,13 @@
-import { createSignal, Show } from 'solid-js'
+import { createSignal, Show, untrack } from 'solid-js'
 
-import type { FormValues, InstanceView, SystemInfo } from '../types'
+import type { FormValues, InstanceView, SystemInfo } from '@/types'
 
-import { api } from '../api'
-import * as f from '../styles/form.css'
-import * as u from '../styles/ui.css'
+import { instancesApi } from '@/api/instances'
+import DirPicker from '@/components/DirPicker'
+import { dirOf } from '@/lib/paths'
+import * as f from '@/styles/form.css'
+import * as s from '@/styles/settings.css'
+import * as u from '@/styles/ui.css'
 
 interface Props {
   initial: InstanceView | null
@@ -15,18 +18,22 @@ interface Props {
 }
 
 export default function InstanceForm(props: Props) {
-  // 函数形式的 createSignal = 可写派生值：首次读取时从 props 推导，写入后转为普通信号
-  const [values, setValues] = createSignal<FormValues>(() => ({
-    name: props.initial?.name ?? '',
-    noArgs: props.initial?.noArgs ?? false,
-    port: props.initial?.noArgs
-      ? (props.system?.defaultPort ?? 8081)
-      : (props.initial?.effectivePort ?? (props.system?.defaultPort ?? 8081) + 1),
-    dataDir: props.initial?.effectiveDataDir ?? '',
-    exe: props.initial?.exe || props.system?.defaultExe || '',
-    autoStart: props.initial?.autoStart ?? false,
-  }))
+  // 只在这里取一次初值：untrack 后传给 createSignal 的是普通对象 →
+  // 得到的是普通信号，用户输入不会被 props.system 的轮询刷新覆盖（否则端口会在 3 秒后跳回默认值）
+  const [values, setValues] = createSignal<FormValues>(
+    untrack(() => ({
+      name: props.initial?.name ?? '',
+      noArgs: props.initial?.noArgs ?? false,
+      port: props.initial?.noArgs
+        ? (props.system?.defaultPort ?? 8081)
+        : (props.initial?.effectivePort ?? (props.system?.defaultPort ?? 8081) + 1),
+      dataDir: props.initial?.effectiveDataDir ?? '',
+      autoStart: props.initial?.autoStart ?? false,
+    })),
+  )
   const [saving, setSaving] = createSignal(false)
+  const [browsing, setBrowsing] = createSignal(false)
+  const [browseDir, setBrowseDir] = createSignal('')
 
   const patch = (next: Partial<FormValues>) => setValues((prev) => ({ ...prev, ...next }))
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) =>
@@ -34,7 +41,7 @@ export default function InstanceForm(props: Props) {
 
   const pickFreePort = async () => {
     try {
-      const result = await api.freePort(values().port || 8081)
+      const result = await instancesApi.freePort(values().port || 8081)
       set('port', result.port)
     } catch (err) {
       props.onError((err as Error).message)
@@ -44,8 +51,8 @@ export default function InstanceForm(props: Props) {
   const submit = async () => {
     setSaving(true)
     try {
-      if (props.initial) await api.update(props.initial.id, values())
-      else await api.create(values())
+      if (props.initial) await instancesApi.update(props.initial.id, values())
+      else await instancesApi.create(values())
       props.onSaved()
       props.onClose()
     } catch (err) {
@@ -124,30 +131,45 @@ export default function InstanceForm(props: Props) {
 
         <label class={f.field}>
           <span class={f.fieldLabel}>数据目录</span>
-          <input
-            class={u.mono}
-            disabled={values().noArgs}
-            value={values().noArgs ? (props.system?.defaultDataDir ?? '') : values().dataDir}
-            onInput={(e) => set('dataDir', e.currentTarget.value)}
-            placeholder="D:\memos-data\work"
-          />
+          <div class={s.filedRow}>
+            <input
+              class={[u.mono, s.grow]}
+              disabled={values().noArgs}
+              value={values().noArgs ? (props.system?.defaultDataDir ?? '') : values().dataDir}
+              onInput={(e) => set('dataDir', e.currentTarget.value)}
+              placeholder="D:\memos-data\work"
+            />
+            <button
+              type="button"
+              class={u.btn.ghost}
+              disabled={values().noArgs}
+              onClick={() => {
+                if (!browsing()) {
+                  setBrowseDir(dirOf(values().dataDir))
+                }
+                setBrowsing((v) => !v)
+              }}
+            >
+              {browsing() ? '收起' : '浏览'}
+            </button>
+          </div>
           <small class={f.fieldHint}>
             每个实例必须独立目录；目录里已有 memos_prod.db 时会自动接管那份数据
           </small>
         </label>
 
-        <label class={f.field}>
-          <span class={f.fieldLabel}>memos 可执行文件</span>
-          <input
-            class={u.mono}
-            value={values().exe}
-            onInput={(e) => set('exe', e.currentTarget.value)}
-            placeholder="D:\memo\memos.exe"
+        <Show when={browsing() && !values().noArgs}>
+          <DirPicker
+            dir={browseDir()}
+            mode="dir"
+            onNavigate={setBrowseDir}
+            onPick={(picked) => {
+              set('dataDir', picked)
+              setBrowsing(false)
+            }}
+            onError={(message) => props.onError(message)}
           />
-          <Show when={props.system && !props.system.memosExists}>
-            <small class={f.hintWarn}>默认位置没找到 memos.exe，请手动指定</small>
-          </Show>
-        </label>
+        </Show>
 
         <label class={f.checkbox}>
           <input

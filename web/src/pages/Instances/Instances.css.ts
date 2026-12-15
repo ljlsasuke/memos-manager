@@ -1,11 +1,11 @@
 import { style } from '@vanilla-extract/css'
 
-import { vars } from './theme.css'
+import { vars } from '@/styles/theme.css'
 
-export const app = style({
-  maxWidth: '1180px',
-  margin: '0 auto',
-  padding: '28px 22px 60px',
+export const page = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '14px',
 })
 
 export const topbar = style({
@@ -21,16 +21,8 @@ export const topbar = style({
   },
 })
 
-export const title = style({
-  margin: 0,
-  fontSize: '20px',
-  fontWeight: 650,
-  letterSpacing: '-0.01em',
-  color: vars.color.text,
-})
-
 export const sub = style({
-  margin: '4px 0 0',
+  margin: 0,
   color: vars.color.muted,
   fontSize: '12.5px',
 })

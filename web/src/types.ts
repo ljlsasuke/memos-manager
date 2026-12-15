@@ -5,7 +5,6 @@ export interface InstanceView {
   name: string
   dataDir: string
   port: number
-  exe: string
   noArgs: boolean
   autoStart: boolean
   createdAt: string
@@ -16,6 +15,8 @@ export interface InstanceView {
   url: string
   effectivePort: number
   effectiveDataDir: string
+  /** 当前全局配置的 memos 可执行文件（只读展示） */
+  exe: string
   version: string | null
   lastStartedAt: string | null
   error: string | null
@@ -27,11 +28,12 @@ export interface SystemInfo {
   managerPort: number
   managerHost: string
   home: string
-  defaultExe: string
+  memosExe: string
+  memosExists: boolean
+  memosVersion: string | null
   defaultDataDir: string
   defaultPort: number
   webDist: string | null
-  memosExists: boolean
 }
 
 export interface FormValues {
@@ -39,6 +41,18 @@ export interface FormValues {
   noArgs: boolean
   port: number
   dataDir: string
-  exe: string
   autoStart: boolean
+}
+
+export interface VerifyResult {
+  ok: boolean
+  version: string | null
+  error: string | null
+}
+
+export interface DirListing {
+  dir: string
+  parent: string | null
+  dirs: string[]
+  files: string[]
 }

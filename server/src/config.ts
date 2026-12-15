@@ -13,18 +13,18 @@ export const MANAGER_HOST = process.env.MEMOS_MANAGER_HOST || '127.0.0.1'
 /** memos 自身的默认端口（源码 cmd/memos/main.go: viper.SetDefault("port", 8081)） */
 export const MEMOS_DEFAULT_PORT = 8081
 
-/** 逐个候选路径找 memos 可执行文件 */
-export function defaultExe(): string {
-  const candidates = [
-    process.env.MEMOS_EXE,
-    join(process.cwd(), 'memos.exe'),
-    join(process.cwd(), '..', 'memos.exe'),
-    join(dirname(process.execPath), 'memos.exe'),
-    join(dirname(process.execPath), '..', 'memos.exe'),
-    'D:/memo/memos.exe',
-  ]
-  for (const c of candidates) {
-    if (c && existsSync(c)) return resolve(c)
+/**
+ * 仅用于「首次运行时给设置表单预填」——它不参与任何启动决策。
+ * 只认两种有依据的来源：显式环境变量、PATH。
+ */
+export function detectMemosExe(): string {
+  const fromEnv = process.env.MEMOS_EXE
+  if (fromEnv && existsSync(fromEnv)) return resolve(fromEnv)
+
+  const names = process.platform === 'win32' ? ['memos.exe', 'memos'] : ['memos', 'memos.exe']
+  for (const name of names) {
+    const found = Bun.which(name)
+    if (found && existsSync(found)) return resolve(found)
   }
   return ''
 }

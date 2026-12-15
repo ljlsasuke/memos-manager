@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
@@ -10,6 +10,39 @@ import * as store from './store'
 
 const READY_TIMEOUT_MS = 25_000
 const VERSION_TTL_MS = 15_000
+
+/**
+ * memos 可执行文件是全局唯一资源，不属于任何实例。
+ * 由 index.ts 在启动时和 PATCH /api/config 之后注入，启动时只认这个值，不做任何路径猜测。
+ */
+let memosExe = ''
+
+export function configure(next: { memosExe: string }): void {
+  memosExe = next.memosExe
+}
+
+export function currentExe(): string {
+  return memosExe
+}
+
+/** 执行 `memos --version`，确认这个路径确实是 memos 本体 */
+export function verifyExe(candidate: string): { ok: boolean; version: string | null; error: string | null } {
+  if (!candidate) return { ok: false, version: null, error: '路径为空' }
+  if (!existsSync(candidate)) return { ok: false, version: null, error: `文件不存在：${candidate}` }
+
+  const res = spawnSync(candidate, ['--version'], {
+    encoding: 'utf8',
+    timeout: 5000,
+    windowsHide: true,
+  })
+  if (res.error) return { ok: false, version: null, error: `无法执行：${res.error.message}` }
+
+  const out = `${res.stdout ?? ''}${res.stderr ?? ''}`.trim()
+  if (res.status !== 0) return { ok: false, version: null, error: out || `退出码 ${res.status}` }
+
+  const version = /(\d+\.\d+\.\d+)/.exec(out)?.[1] ?? out.split(/\r?\n/)[0] ?? null
+  return { ok: true, version, error: null }
+}
 
 interface RuntimeState {
   child: ChildProcess | null
@@ -108,6 +141,7 @@ export async function view(inst: Instance): Promise<InstanceView> {
     url: `http://127.0.0.1:${eff.port}`,
     effectivePort: eff.port,
     effectiveDataDir: eff.dataDir,
+    exe: memosExe,
     version,
     lastStartedAt: s.startingAt ? new Date(s.startingAt).toISOString() : null,
     error: healthy ? null : s.error,
@@ -129,8 +163,11 @@ export async function start(inst: Instance): Promise<InstanceView> {
   if (!(await plat.isPortFree(eff.port, '127.0.0.1'))) {
     throw new Error(`端口 ${eff.port} 被其他程序占用，请换一个端口`)
   }
-  if (!inst.exe || !existsSync(inst.exe)) {
-    throw new Error(`找不到 memos 可执行文件：${inst.exe || '(未设置)'}`)
+  if (!memosExe) {
+    throw new Error('还没有配置 memos.exe 的路径，请先在「设置」里填写')
+  }
+  if (!existsSync(memosExe)) {
+    throw new Error(`配置的 memos.exe 不存在：${memosExe}，请到「设置」里更新路径`)
   }
 
   const args = inst.noArgs ? [] : ['--port', String(eff.port), '--data', eff.dataDir]
@@ -140,15 +177,15 @@ export async function start(inst: Instance): Promise<InstanceView> {
   const logPath = join(LOG_DIR, `${inst.id}.log`)
   const fd = openSync(logPath, 'a')
   try {
-    writeSync(fd, `\n===== ${new Date().toISOString()} start ${inst.exe} ${args.join(' ')} =====\n`)
+    writeSync(fd, `\n===== ${new Date().toISOString()} start ${memosExe} ${args.join(' ')} =====\n`)
   } catch {
     /* ignore */
   }
 
   let child: ChildProcess
   try {
-    child = spawn(inst.exe, args, {
-      cwd: inst.noArgs ? dirname(inst.exe) : eff.dataDir,
+    child = spawn(memosExe, args, {
+      cwd: inst.noArgs ? dirname(memosExe) : eff.dataDir,
       stdio: ['ignore', fd, fd],
       windowsHide: true,
       detached: true, // 管理器退出/崩溃后实例仍继续跑

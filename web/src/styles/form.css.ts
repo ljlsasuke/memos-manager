@@ -1,6 +1,6 @@
 import { style } from '@vanilla-extract/css'
 
-import { vars } from './theme.css'
+import { vars } from '@/styles/theme.css'
 
 export const dialog = style({
   width: 'min(560px, 100%)',
