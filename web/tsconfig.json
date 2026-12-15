@@ -7,9 +7,8 @@
     "jsx": "preserve",
     "jsxImportSource": "@solidjs/web",
     "types": ["vite/client"],
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["./src/*"]
     },
     "strict": true,
     "noUnusedLocals": true,

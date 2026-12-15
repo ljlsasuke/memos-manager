@@ -1,0 +1,6 @@
+{
+  // 启用 TS7 原生语言服务器（Go 实现）需要安装VSCode插件: typescriptteam.native-preview
+  "js/ts.experimental.useTsgo": true,
+  // 指向工作区安装的 typescript 包，编辑器与 bun run typecheck 用同一版本
+  "js/ts.tsdk.path": "node_modules\\typescript"
+}
