@@ -1,0 +1,176 @@
+import { createSignal, Show } from 'solid-js'
+
+import type { FormValues, InstanceView, SystemInfo } from '../types'
+
+import { api } from '../api'
+import * as f from '../styles/form.css'
+import * as u from '../styles/ui.css'
+
+interface Props {
+  initial: InstanceView | null
+  system: SystemInfo | null
+  onClose: () => void
+  onSaved: () => void
+  onError: (message: string) => void
+}
+
+export default function InstanceForm(props: Props) {
+  // 函数形式的 createSignal = 可写派生值：首次读取时从 props 推导，写入后转为普通信号
+  const [values, setValues] = createSignal<FormValues>(() => ({
+    name: props.initial?.name ?? '',
+    noArgs: props.initial?.noArgs ?? false,
+    port: props.initial?.noArgs
+      ? (props.system?.defaultPort ?? 8081)
+      : (props.initial?.effectivePort ?? (props.system?.defaultPort ?? 8081) + 1),
+    dataDir: props.initial?.effectiveDataDir ?? '',
+    exe: props.initial?.exe || props.system?.defaultExe || '',
+    autoStart: props.initial?.autoStart ?? false,
+  }))
+  const [saving, setSaving] = createSignal(false)
+
+  const patch = (next: Partial<FormValues>) => setValues((prev) => ({ ...prev, ...next }))
+  const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) =>
+    patch({ [key]: value } as Partial<FormValues>)
+
+  const pickFreePort = async () => {
+    try {
+      const result = await api.freePort(values().port || 8081)
+      set('port', result.port)
+    } catch (err) {
+      props.onError((err as Error).message)
+    }
+  }
+
+  const submit = async () => {
+    setSaving(true)
+    try {
+      if (props.initial) await api.update(props.initial.id, values())
+      else await api.create(values())
+      props.onSaved()
+      props.onClose()
+    } catch (err) {
+      props.onError((err as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div
+      class={u.overlay}
+      role="presentation"
+      onMouseDown={(e) => {
+        if (e.currentTarget === e.target) props.onClose()
+      }}
+    >
+      <form
+        class={f.dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-label={props.initial ? `编辑「${props.initial.name}」` : '新建实例'}
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit()
+        }}
+      >
+        <h3 class={f.dialogTitle}>{props.initial ? `编辑「${props.initial.name}」` : '新建实例'}</h3>
+
+        <label class={f.field}>
+          <span class={f.fieldLabel}>名称</span>
+          <input
+            autofocus
+            value={values().name}
+            onInput={(e) => set('name', e.currentTarget.value)}
+            placeholder="例如：工作笔记"
+          />
+        </label>
+
+        <label class={f.checkbox}>
+          <input
+            type="checkbox"
+            class={f.checkboxInput}
+            checked={values().noArgs}
+            onChange={(e) => set('noArgs', e.currentTarget.checked)}
+          />
+          <span class={f.checkboxLabel}>
+            无参数启动（等价于双击 memos.exe）
+            <small class={f.checkboxHint}>
+              端口固定 {props.system?.defaultPort ?? 8081}，数据目录由 memos 默认逻辑决定
+            </small>
+          </span>
+        </label>
+
+        <label class={f.field}>
+          <span class={f.fieldLabel}>端口</span>
+          <div class={u.row}>
+            <input
+              type="number"
+              min={1024}
+              max={65535}
+              disabled={values().noArgs}
+              value={values().noArgs ? (props.system?.defaultPort ?? 8081) : values().port}
+              onInput={(e) => set('port', Number(e.currentTarget.value))}
+            />
+            <button
+              type="button"
+              class={u.btn.ghost}
+              disabled={values().noArgs}
+              onClick={() => void pickFreePort()}
+            >
+              找空闲端口
+            </button>
+          </div>
+        </label>
+
+        <label class={f.field}>
+          <span class={f.fieldLabel}>数据目录</span>
+          <input
+            class={u.mono}
+            disabled={values().noArgs}
+            value={values().noArgs ? (props.system?.defaultDataDir ?? '') : values().dataDir}
+            onInput={(e) => set('dataDir', e.currentTarget.value)}
+            placeholder="D:\memos-data\work"
+          />
+          <small class={f.fieldHint}>
+            每个实例必须独立目录；目录里已有 memos_prod.db 时会自动接管那份数据
+          </small>
+        </label>
+
+        <label class={f.field}>
+          <span class={f.fieldLabel}>memos 可执行文件</span>
+          <input
+            class={u.mono}
+            value={values().exe}
+            onInput={(e) => set('exe', e.currentTarget.value)}
+            placeholder="D:\memo\memos.exe"
+          />
+          <Show when={props.system && !props.system.memosExists}>
+            <small class={f.hintWarn}>默认位置没找到 memos.exe，请手动指定</small>
+          </Show>
+        </label>
+
+        <label class={f.checkbox}>
+          <input
+            type="checkbox"
+            class={f.checkboxInput}
+            checked={values().autoStart}
+            onChange={(e) => set('autoStart', e.currentTarget.checked)}
+          />
+          <span class={f.checkboxLabel}>
+            管理器启动时自动拉起
+            <small class={f.checkboxHint}>只是本管理器重启时自动启动，不等同于开机自启</small>
+          </span>
+        </label>
+
+        <div class={f.dialogActions}>
+          <button type="button" class={u.btn.ghost} onClick={() => props.onClose()}>
+            取消
+          </button>
+          <button type="submit" class={u.btn.primary} disabled={saving()}>
+            {saving() ? '保存中…' : '保存'}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}

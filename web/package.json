@@ -1,0 +1,22 @@
+{
+  "name": "@memos-manager/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@solidjs/web": "^2.0.5",
+    "@vanilla-extract/css": "^1.21.3",
+    "solid-js": "^2.0.5"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@vanilla-extract/vite-plugin": "^5.2.6",
+    "typescript": "^5.9.2",
+    "vite": "^8.4.3"
+  }
+}

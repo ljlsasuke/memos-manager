@@ -1,0 +1,11 @@
+root = true
+
+# 与 .oxfmtrc.json 对齐；同名项以 oxfmt 为准，这里管的是编辑器行为
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+max_line_length = 110
