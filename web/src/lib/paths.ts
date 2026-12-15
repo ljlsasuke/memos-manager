@@ -9,7 +9,12 @@ export function joinPath(dir: string, name: string): string {
 /** 从完整路径取所在目录；拿不到返回空串（调用方据此列盘符） */
 export function dirOf(path: string): string {
   const idx = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'))
-  return idx > 0 ? path.slice(0, idx) : ''
+  if (idx < 0) return ''
+  if (idx === 0) return path[0] // POSIX 根目录
+  const head = path.slice(0, idx)
+  // D:\file → 保留盘符根 D:\，而不是 D:
+  if (/^[a-zA-Z]:$/.test(head)) return `${head}${path[idx]}`
+  return head
 }
 
 export function fileName(path: string): string {

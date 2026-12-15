@@ -91,7 +91,7 @@ export default function SettingsDialog(props: Props) {
           <DirPicker
             dir={browseDir()}
             mode="file"
-            onNavigate={setBrowseDir}
+            onSelectDir={setBrowseDir}
             onPick={(picked) => {
               setPath(picked)
               setCheck(null)

@@ -1,4 +1,5 @@
 import arrowUp from '@/assets/icons/arrow-up.svg?raw'
+import chevron from '@/assets/icons/chevron.svg?raw'
 import close from '@/assets/icons/close.svg?raw'
 import file from '@/assets/icons/file.svg?raw'
 import folder from '@/assets/icons/folder.svg?raw'
@@ -8,6 +9,7 @@ import * as u from '@/styles/ui.css'
 /** 图标统一放在 assets/icons/*.svg，用 ?raw 内联，颜色继承 currentColor */
 const ICONS = {
   'arrow-up': arrowUp,
+  chevron,
   close,
   file,
   folder,

@@ -137,7 +137,6 @@ export default function InstanceForm(props: Props) {
               disabled={values().noArgs}
               value={values().noArgs ? (props.system?.defaultDataDir ?? '') : values().dataDir}
               onInput={(e) => set('dataDir', e.currentTarget.value)}
-              placeholder="D:\memos-data\work"
             />
             <button
               type="button"
@@ -162,7 +161,11 @@ export default function InstanceForm(props: Props) {
           <DirPicker
             dir={browseDir()}
             mode="dir"
-            onNavigate={setBrowseDir}
+            onSelectDir={(dir) => {
+              // 单击树节点即把它作为当前数据目录（输入框同步更新），仍可继续展开子目录
+              setBrowseDir(dir)
+              set('dataDir', dir)
+            }}
             onPick={(picked) => {
               set('dataDir', picked)
               setBrowsing(false)

@@ -20,7 +20,10 @@
     "lint:fix": "bunx oxlint --fix",
     "fmt": "bunx oxfmt --write",
     "fmt:check": "bunx oxfmt --check",
-    "check": "bun run lint && bun run fmt:check && bun run typecheck"
+    "check": "bun run lint && bun run fmt:check && bun run typecheck",
+    "test": "bun run --cwd server test && bun run --cwd web test",
+    "test:server": "bun run --cwd server test",
+    "test:web": "bun run --cwd web test"
   },
   "devDependencies": {
     "@types/bun": "^1.3.0",
