@@ -7,12 +7,14 @@
 ### 1. 禁止擅自 commit
 
 - 只有用户给出**明确指令**（如"提交改动"、"commit 一下"）时才执行 commit。
-- commit 之前必须先运行测试、lint 和 fmt 检查并确认通过：
+- commit 之前必须按从轻到重的顺序运行 fmt、lint、typecheck、build、test 并确认全部通过：
 
   ```
-  bun run test
+  bun run fmt
   bun run lint
-  bun run fmt:check
+  bun run typecheck
+  bun run build
+  bun run test
   ```
 
   检查失败时禁止提交，先修复。
@@ -43,7 +45,7 @@
 
 ## 检查命令约定
 
-- 运行测试、lint、fmt 等检查操作不要自动执行，除非用户明确要求，或即将进行 commit（此时按上方 Git 提交规则必须先跑测试、lint 和 fmt）。
+- `bun run fmt`、`bun run lint`、`bun run typecheck`、`bun run build`、`bun run test` 这些检查操作都不要擅自自动执行，除非用户明确要求，或即将进行 commit（此时按上方 Git 提交规则按从轻到重顺序执行：fmt → lint → typecheck → build → test）。
 
 ## 工作流约定
 

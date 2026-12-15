@@ -23,6 +23,9 @@ export default function App(props: Props) {
           <a class={l.tab} href={paths.sync}>
             数据同步
           </a>
+          <a class={l.tab} href={paths.settings}>
+            设置
+          </a>
         </nav>
       </header>
       <main class={l.main}>{props.children}</main>

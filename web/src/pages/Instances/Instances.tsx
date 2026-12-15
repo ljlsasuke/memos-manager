@@ -5,11 +5,11 @@ import type { InstanceView, SystemInfo } from '@/types'
 import { instancesApi } from '@/api/instances'
 import { systemApi } from '@/api/system'
 import Icon from '@/components/Icon'
-import SettingsDialog from '@/components/SettingsDialog'
 import InstanceCard from '@/pages/Instances/InstanceCard'
 import InstanceForm from '@/pages/Instances/InstanceForm'
 import * as s from '@/pages/Instances/Instances.css'
 import LogDrawer from '@/pages/Instances/LogDrawer'
+import { paths } from '@/router'
 import * as u from '@/styles/ui.css'
 
 const POLL_MS = 3000
@@ -22,7 +22,6 @@ export default function Instances() {
   const [notice, setNotice] = createSignal<string | null>(null)
   const [formFor, setFormFor] = createSignal<InstanceView | 'new' | null>(null)
   const [logFor, setLogFor] = createSignal<InstanceView | null>(null)
-  const [showSettings, setShowSettings] = createSignal(false)
 
   const runningCount = createMemo(() => instances().filter((i) => i.status === 'running').length)
   const needSetup = createMemo(() => {
@@ -104,14 +103,13 @@ export default function Instances() {
                     {sys().managerHost}:{sys().managerPort}
                   </span>
                   <span class={u.sep}>·</span>
-                  <button
-                    type="button"
+                  <a
                     class={[u.textLink, u.mono, u.ellipsisInline]}
-                    title={sys().memosExe || '点击设置 memos.exe 的路径'}
-                    onClick={() => setShowSettings(true)}
+                    href={paths.settings}
+                    title={sys().memosExe || '点击前往设置 memos.exe 的路径'}
                   >
                     {sys().memosExe ? `memos ${sys().memosVersion ?? ''}`.trim() : '未配置 memos.exe'}
-                  </button>
+                  </a>
                 </>
               )}
             </Show>
@@ -130,9 +128,9 @@ export default function Instances() {
       <Show when={needSetup()}>
         <div class={u.bannerWarn} role="alert">
           {setupHint()}
-          <button class={u.btn.ghost} onClick={() => setShowSettings(true)}>
+          <a class={[u.btn.ghost, u.linkBtn]} href={paths.settings}>
             去设置
-          </button>
+          </a>
         </div>
       </Show>
 
@@ -187,18 +185,6 @@ export default function Instances() {
       </Show>
 
       <Show when={logFor()}>{(inst) => <LogDrawer inst={inst()} onClose={() => setLogFor(null)} />}</Show>
-
-      <Show when={showSettings()}>
-        <SettingsDialog
-          system={system()}
-          onClose={() => setShowSettings(false)}
-          onSaved={() => {
-            showNotice('设置已保存')
-            void refresh()
-          }}
-          onError={(message) => setError(message)}
-        />
-      </Show>
     </div>
   )
 }

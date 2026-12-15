@@ -284,6 +284,15 @@ export const bannerWarn = style([
 ])
 
 /** 顶栏里可点击的纯文字入口（如 memos 路径） */
+export const linkBtn = style({
+  textDecoration: 'none',
+  selectors: {
+    '&:hover': {
+      textDecoration: 'none',
+    },
+  },
+})
+
 export const textLink = style({
   background: 'none',
   border: 'none',
