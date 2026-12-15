@@ -1,0 +1,99 @@
+import * as z from 'zod'
+
+export const InstanceStatusSchema = z.enum(['running', 'starting', 'stopping', 'stopped', 'error'])
+export type Status = z.infer<typeof InstanceStatusSchema>
+
+/** 一条被管理实例的记录（instances.json 里的形态） */
+export const InstanceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  dataDir: z.string(),
+  port: z.number(),
+  noArgs: z.boolean(),
+  autoStart: z.boolean(),
+  createdAt: z.string(),
+})
+export type Instance = z.infer<typeof InstanceSchema>
+
+/** 前端表单/接口提交的实例字段；create 和 update 都允许缺省部分字段 */
+export const InstanceFieldsSchema = z.object({
+  name: z.string().optional(),
+  noArgs: z.boolean().optional(),
+  port: z.number().optional(),
+  dataDir: z.string().optional(),
+  autoStart: z.boolean().optional(),
+})
+export type InstanceFields = z.infer<typeof InstanceFieldsSchema>
+
+/** 新建/编辑实例时的完整表单值 */
+export const FormValuesSchema = InstanceFieldsSchema.extend({
+  name: z.string(),
+  noArgs: z.boolean(),
+  port: z.number(),
+  dataDir: z.string(),
+  autoStart: z.boolean(),
+})
+export type FormValues = z.infer<typeof FormValuesSchema>
+
+/** 实例运行态视图（GET /instances 的元素） */
+export const InstanceViewSchema = InstanceSchema.extend({
+  status: InstanceStatusSchema,
+  healthy: z.boolean(),
+  pid: z.number().nullable(),
+  owned: z.boolean(),
+  url: z.string(),
+  effectivePort: z.number(),
+  effectiveDataDir: z.string(),
+  exe: z.string(),
+  version: z.string().nullable(),
+  lastStartedAt: z.string().nullable(),
+  error: z.string().nullable(),
+  portFree: z.boolean(),
+})
+export type InstanceView = z.infer<typeof InstanceViewSchema>
+
+/** 管理器运行环境与全局配置 */
+export const SystemInfoSchema = z.object({
+  platform: z.string(),
+  managerPort: z.number(),
+  managerHost: z.string(),
+  home: z.string(),
+  memosExe: z.string(),
+  memosExists: z.boolean(),
+  memosVersion: z.string().nullable(),
+  defaultDataDir: z.string(),
+  defaultPort: z.number(),
+  webDist: z.string().nullable(),
+})
+export type SystemInfo = z.infer<typeof SystemInfoSchema>
+
+/** 校验 memos 可执行文件的结果 */
+export const VerifyResultSchema = z.object({
+  ok: z.boolean(),
+  version: z.string().nullable(),
+  error: z.string().nullable(),
+})
+export type VerifyResult = z.infer<typeof VerifyResultSchema>
+
+/** 目录浏览的一层结果 */
+export const DirListingSchema = z.object({
+  dir: z.string(),
+  parent: z.string().nullable(),
+  dirs: z.array(z.string()),
+  files: z.array(z.string()),
+})
+export type DirListing = z.infer<typeof DirListingSchema>
+
+/** 实例日志尾部 */
+export const LogsResultSchema = z.object({
+  path: z.string(),
+  content: z.string(),
+  exists: z.boolean(),
+})
+export type LogsResult = z.infer<typeof LogsResultSchema>
+
+export const FreePortResultSchema = z.object({ port: z.number() })
+export type FreePortResult = z.infer<typeof FreePortResultSchema>
+
+export const OkResultSchema = z.object({ ok: z.literal(true) })
+export type OkResult = z.infer<typeof OkResultSchema>

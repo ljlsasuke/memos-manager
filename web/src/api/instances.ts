@@ -1,6 +1,6 @@
 import type { FormValues, InstanceView } from '@/types'
 
-import { request } from '@/api/client'
+import { orpc } from '@/api/orpc'
 
 /** 实例的增删改查与启停 */
 export interface InstancesApi {
@@ -19,43 +19,35 @@ export interface InstancesApi {
 /** 实现类不导出：外部只能拿到 singleton */
 class InstancesApiClient implements InstancesApi {
   list(): Promise<InstanceView[]> {
-    return request<InstanceView[]>('/api/instances')
+    return orpc.instances.list()
   }
 
   create(body: FormValues): Promise<InstanceView> {
-    return request<InstanceView>('/api/instances', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    })
+    return orpc.instances.create(body)
   }
 
   update(id: string, body: Partial<FormValues>): Promise<InstanceView> {
-    return request<InstanceView>(`/api/instances/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    })
+    return orpc.instances.update({ id, patch: body })
   }
 
   remove(id: string): Promise<{ ok: true }> {
-    return request<{ ok: true }>(`/api/instances/${id}`, { method: 'DELETE' })
+    return orpc.instances.remove({ id })
   }
 
   start(id: string): Promise<InstanceView> {
-    return request<InstanceView>(`/api/instances/${id}/start`, { method: 'POST' })
+    return orpc.instances.start({ id })
   }
 
   stop(id: string): Promise<InstanceView> {
-    return request<InstanceView>(`/api/instances/${id}/stop`, { method: 'POST' })
+    return orpc.instances.stop({ id })
   }
 
   logs(id: string, lines = 300): Promise<{ path: string; content: string; exists: boolean }> {
-    return request<{ path: string; content: string; exists: boolean }>(
-      `/api/instances/${id}/logs?lines=${lines}`,
-    )
+    return orpc.instances.logs({ id, lines })
   }
 
   freePort(from: number): Promise<{ port: number }> {
-    return request<{ port: number }>(`/api/port/free?from=${from}`)
+    return orpc.port.free({ from })
   }
 }
 

@@ -5,6 +5,7 @@
   "description": "Local web console to create / start / stop isolated Memos instances",
   "workspaces": [
     "server",
+    "shared",
     "web"
   ],
   "type": "module",

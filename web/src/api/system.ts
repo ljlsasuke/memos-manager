@@ -1,6 +1,6 @@
 import type { DirListing, SystemInfo, VerifyResult } from '@/types'
 
-import { request } from '@/api/client'
+import { orpc } from '@/api/orpc'
 
 /** 管理器全局配置与运行环境 */
 export interface SystemApi {
@@ -17,25 +17,19 @@ export interface SystemApi {
 /** 实现类不导出：外部只能拿到 singleton，避免有人 new 出第二份 */
 class SystemApiClient implements SystemApi {
   system(): Promise<SystemInfo> {
-    return request<SystemInfo>('/api/system')
+    return orpc.system.get()
   }
 
   updateConfig(memosExe: string): Promise<SystemInfo> {
-    return request<SystemInfo>('/api/config', {
-      method: 'PATCH',
-      body: JSON.stringify({ memosExe }),
-    })
+    return orpc.system.updateConfig({ memosExe })
   }
 
   verifyExe(memosExe: string): Promise<VerifyResult> {
-    return request<VerifyResult>('/api/config/verify', {
-      method: 'POST',
-      body: JSON.stringify({ memosExe }),
-    })
+    return orpc.system.verifyExe({ memosExe })
   }
 
   listDir(dir: string): Promise<DirListing> {
-    return request<DirListing>(`/api/fs?dir=${encodeURIComponent(dir)}`)
+    return orpc.fs.listDir({ dir })
   }
 }
 

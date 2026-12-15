@@ -9,6 +9,10 @@
     "start": "bun src/index.ts",
     "test": "bun test"
   },
+  "dependencies": {
+    "@memos-manager/shared": "workspace:*",
+    "@orpc/server": "^1.17.3"
+  },
   "devDependencies": {
     "@types/bun": "^1.3.0"
   }

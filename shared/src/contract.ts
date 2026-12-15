@@ -1,0 +1,39 @@
+import { oc } from '@orpc/contract'
+import * as z from 'zod'
+
+import {
+  DirListingSchema,
+  FreePortResultSchema,
+  InstanceFieldsSchema,
+  InstanceViewSchema,
+  LogsResultSchema,
+  OkResultSchema,
+  SystemInfoSchema,
+  VerifyResultSchema,
+} from './schemas'
+
+const IdInputSchema = z.object({ id: z.string() })
+
+/** 前后端共享的 API 契约 */
+export const contract = {
+  system: {
+    get: oc.output(SystemInfoSchema),
+    updateConfig: oc.input(z.object({ memosExe: z.string() })).output(SystemInfoSchema),
+    verifyExe: oc.input(z.object({ memosExe: z.string() })).output(VerifyResultSchema),
+  },
+  fs: {
+    listDir: oc.input(z.object({ dir: z.string() })).output(DirListingSchema),
+  },
+  port: {
+    free: oc.input(z.object({ from: z.number().optional() })).output(FreePortResultSchema),
+  },
+  instances: {
+    list: oc.output(z.array(InstanceViewSchema)),
+    create: oc.input(InstanceFieldsSchema).output(InstanceViewSchema),
+    update: oc.input(z.object({ id: z.string(), patch: InstanceFieldsSchema })).output(InstanceViewSchema),
+    remove: oc.input(z.object({ id: z.string(), deleteData: z.boolean().optional() })).output(OkResultSchema),
+    start: oc.input(IdInputSchema).output(InstanceViewSchema),
+    stop: oc.input(IdInputSchema).output(InstanceViewSchema),
+    logs: oc.input(z.object({ id: z.string(), lines: z.number().optional() })).output(LogsResultSchema),
+  },
+}

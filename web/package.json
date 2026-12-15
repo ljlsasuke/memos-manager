@@ -10,6 +10,9 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@memos-manager/shared": "workspace:*",
+    "@orpc/client": "^1.17.3",
+    "@orpc/contract": "^1.17.3",
     "@solidjs/router": "^2.0.1",
     "@solidjs/web": "^2.0.5",
     "@vanilla-extract/css": "^1.21.3",
