@@ -100,6 +100,36 @@ function makeDeps() {
       calls.push(`logs:${id}:${lines ?? ''}`)
       return { path: `/logs/${id}.log`, content: 'ok', exists: true }
     },
+    flomo: {
+      tokenStatus: async (instanceId: string) => {
+        calls.push(`tokenStatus:${instanceId}`)
+        return { hasToken: instanceId === 'i1' }
+      },
+      startImport: async (input: { sessionId: string; instanceId: string }) => {
+        calls.push(`startImport:${input.sessionId}:${input.instanceId}`)
+        return { jobId: 'job1' }
+      },
+      job: (id: string) => {
+        calls.push(`job:${id}`)
+        if (id === 'missing') throw new AppError('导入任务不存在或已过期', 404)
+        return {
+          id,
+          status: 'done' as const,
+          total: 1,
+          processed: 1,
+          created: 1,
+          skipped: 0,
+          failed: 0,
+          errors: [],
+          startedAt: '2026-01-01T00:00:00.000Z',
+          finishedAt: '2026-01-01T00:00:01.000Z',
+        }
+      },
+      cancelJob: (id: string) => {
+        calls.push(`cancelJob:${id}`)
+        return { ok: true as const }
+      },
+    },
   }
   return { deps, calls }
 }
@@ -185,6 +215,26 @@ describe('rpc router', () => {
     expect(calls).toContain('stop:i1')
     expect(calls).toContain('logs:i1:20')
     expect(calls).toContain('remove:i1:false')
+  })
+
+  test('flomo 接口透传参数并映射错误', async () => {
+    const { client, calls } = makeClient()
+    expect(await client.flomo.tokenStatus({ instanceId: 'i1' })).toEqual({ hasToken: true })
+    expect(
+      await client.flomo.startImport({ sessionId: 's1', instanceId: 'i1', rememberToken: true }),
+    ).toEqual({ jobId: 'job1' })
+    const job = await client.flomo.job({ id: 'job1' })
+    expect(job.status).toBe('done')
+    expect(await client.flomo.cancelJob({ id: 'job1' })).toEqual({ ok: true })
+    expect(calls).toContain('tokenStatus:i1')
+    expect(calls).toContain('startImport:s1:i1')
+    expect(calls).toContain('job:job1')
+    expect(calls).toContain('cancelJob:job1')
+
+    await expect(client.flomo.job({ id: 'missing' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: '导入任务不存在或已过期',
+    })
   })
 
   test('AppError 状态码映射为对应 ORPCError code', async () => {

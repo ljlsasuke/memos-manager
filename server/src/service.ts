@@ -16,6 +16,7 @@ import type {
 import { HOME, MANAGER_HOST, MANAGER_PORT, MEMOS_DEFAULT_PORT, defaultDataDir } from './config'
 import { isInside, listDir } from './dirs'
 import { AppError } from './errors'
+import { FlomoImportService } from './import/flomo/service'
 import { normalizeInstance } from './instances'
 import * as manager from './manager'
 import * as plat from './platform'
@@ -38,6 +39,7 @@ export interface AppService {
   logs(id: string, lines?: number): Promise<LogsResult>
   adoptOrphans(): Promise<void>
   autoStart(): Promise<void>
+  flomo: FlomoImportService
 }
 
 async function findFreePort(from?: number): Promise<FreePortResult> {
@@ -205,6 +207,13 @@ export async function createService(
     }
   }
 
+  const flomo = new FlomoImportService({
+    homeDir: HOME,
+    findInstance: (id) => state.instances.find((item) => item.id === id),
+    viewInstance: (inst) => manager.view(inst),
+    startInstance: (id) => startInstance(id),
+  })
+
   return {
     state: () => state,
     systemInfo,
@@ -229,5 +238,6 @@ export async function createService(
     logs: async (id, lines = 300) => manager.tailLog(findInstance(id).id, lines, options.logDir),
     adoptOrphans,
     autoStart,
+    flomo,
   }
 }

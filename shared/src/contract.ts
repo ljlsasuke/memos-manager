@@ -3,6 +3,7 @@ import * as z from 'zod'
 
 import {
   DirListingSchema,
+  FlomoJobSchema,
   FreePortResultSchema,
   InstanceFieldsSchema,
   InstanceViewSchema,
@@ -35,5 +36,22 @@ export const contract = {
     start: oc.input(IdInputSchema).output(InstanceViewSchema),
     stop: oc.input(IdInputSchema).output(InstanceViewSchema),
     logs: oc.input(z.object({ id: z.string(), lines: z.number().optional() })).output(LogsResultSchema),
+  },
+  flomo: {
+    tokenStatus: oc.input(z.object({ instanceId: z.string() })).output(z.object({ hasToken: z.boolean() })),
+    startImport: oc
+      .input(
+        z.object({
+          sessionId: z.string(),
+          instanceId: z.string(),
+          token: z.string().optional(),
+          rememberToken: z.boolean().optional(),
+          timezoneOffsetMinutes: z.number().optional(),
+          skipDuplicates: z.boolean().optional(),
+        }),
+      )
+      .output(z.object({ jobId: z.string() })),
+    job: oc.input(IdInputSchema).output(FlomoJobSchema),
+    cancelJob: oc.input(IdInputSchema).output(OkResultSchema),
   },
 }

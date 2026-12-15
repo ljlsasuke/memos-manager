@@ -1,6 +1,9 @@
+import type { FlomoJob } from '@memos-manager/shared'
+
 import { contract } from '@memos-manager/shared/contract'
 import { implement, ORPCError } from '@orpc/server'
 
+import type { FlomoStartInput } from './import/flomo/service'
 import type { AppService } from './service'
 
 import { AppError } from './errors'
@@ -20,7 +23,14 @@ type RpcDeps = Pick<
   | 'startInstance'
   | 'stopInstance'
   | 'logs'
->
+> & {
+  flomo: {
+    tokenStatus(instanceId: string): Promise<{ hasToken: boolean }>
+    startImport(input: FlomoStartInput): Promise<{ jobId: string }>
+    job(id: string): FlomoJob
+    cancelJob(id: string): { ok: true }
+  }
+}
 
 function mapError(err: unknown): never {
   if (err instanceof AppError) {
@@ -86,6 +96,13 @@ export function createRpcRouter(deps: RpcDeps) {
 
     port: {
       free: os.port.free.handler(guarded((input) => deps.findFreePort(input.from))),
+    },
+
+    flomo: {
+      tokenStatus: os.flomo.tokenStatus.handler(guarded((input) => deps.flomo.tokenStatus(input.instanceId))),
+      startImport: os.flomo.startImport.handler(guarded((input) => deps.flomo.startImport(input))),
+      job: os.flomo.job.handler(guarded((input) => deps.flomo.job(input.id))),
+      cancelJob: os.flomo.cancelJob.handler(guarded((input) => deps.flomo.cancelJob(input.id))),
     },
 
     instances: {

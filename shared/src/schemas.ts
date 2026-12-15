@@ -97,3 +97,60 @@ export type FreePortResult = z.infer<typeof FreePortResultSchema>
 
 export const OkResultSchema = z.object({ ok: z.literal(true) })
 export type OkResult = z.infer<typeof OkResultSchema>
+
+/** flomo 导入预览 */
+export const FlomoPreviewNoteSchema = z.object({
+  index: z.number(),
+  timestamp: z.string(),
+  preview: z.string(),
+  tags: z.array(z.string()),
+  imageCount: z.number(),
+  audioCount: z.number(),
+  hasTranscript: z.boolean(),
+})
+export type FlomoPreviewNote = z.infer<typeof FlomoPreviewNoteSchema>
+
+export const FlomoPreviewSchema = z.object({
+  sessionId: z.string(),
+  filename: z.string(),
+  summary: z.object({
+    total: z.number(),
+    skipped: z.number(),
+    withImages: z.number(),
+    withAudio: z.number(),
+    imageCount: z.number(),
+    audioCount: z.number(),
+    videoCount: z.number(),
+    missingMedia: z.number(),
+    tags: z.array(z.string()),
+    earliest: z.string().nullable(),
+    latest: z.string().nullable(),
+  }),
+  notes: z.array(FlomoPreviewNoteSchema),
+  warnings: z.array(z.string()),
+})
+export type FlomoPreview = z.infer<typeof FlomoPreviewSchema>
+
+export const FlomoJobStatusSchema = z.enum(['running', 'done', 'failed', 'cancelled'])
+export type FlomoJobStatus = z.infer<typeof FlomoJobStatusSchema>
+
+export const FlomoJobErrorSchema = z.object({
+  index: z.number(),
+  timestamp: z.string(),
+  message: z.string(),
+})
+export type FlomoJobError = z.infer<typeof FlomoJobErrorSchema>
+
+export const FlomoJobSchema = z.object({
+  id: z.string(),
+  status: FlomoJobStatusSchema,
+  total: z.number(),
+  processed: z.number(),
+  created: z.number(),
+  skipped: z.number(),
+  failed: z.number(),
+  errors: z.array(FlomoJobErrorSchema),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+})
+export type FlomoJob = z.infer<typeof FlomoJobSchema>

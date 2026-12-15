@@ -24,6 +24,7 @@ export default defineConfig({
     // 前后端分离：开发期把 /api 代理到 Bun 后端，避免 CORS
     proxy: {
       '/api': { target: 'http://127.0.0.1:8099', changeOrigin: false },
+      '/rpc': { target: 'http://127.0.0.1:8099', changeOrigin: false },
     },
   },
   build: {
