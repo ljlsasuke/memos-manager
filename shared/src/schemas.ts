@@ -143,6 +143,7 @@ export type FlomoJobError = z.infer<typeof FlomoJobErrorSchema>
 
 export const FlomoJobSchema = z.object({
   id: z.string(),
+  instanceId: z.string(),
   status: FlomoJobStatusSchema,
   total: z.number(),
   processed: z.number(),

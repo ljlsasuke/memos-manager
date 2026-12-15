@@ -257,6 +257,36 @@ describe('FlomoImportService', () => {
     await expect(service.tokenStatus('missing')).rejects.toBeInstanceOf(AppError)
   })
 
+  test('currentJob 返回最近任务，重启后从磁盘快照恢复', async () => {
+    home = await mkdtemp(join(tmpdir(), 'flomo-home-'))
+    const fake = startFakeMemos()
+    const deps = {
+      homeDir: home,
+      findInstance: () => instance,
+      viewInstance: async () => makeView(fake.port),
+      startInstance: async () => makeView(fake.port),
+    }
+    const service = new FlomoImportService(deps)
+    const preview = service.createPreview(sampleZip())
+    const { jobId } = await service.startImport({
+      sessionId: preview.sessionId,
+      instanceId: instance.id,
+      token: 'secret',
+    })
+    const job = await waitJob(service, jobId)
+    expect(service.currentJob()).toMatchObject({ id: jobId, instanceId: instance.id, status: 'done' })
+
+    const restored = new FlomoImportService(deps)
+    expect(restored.currentJob()).toMatchObject({
+      id: jobId,
+      instanceId: instance.id,
+      status: 'done',
+      created: 2,
+    })
+    expect(restored.job(jobId).id).toBe(jobId)
+    expect(job.status).toBe('done')
+  })
+
   test('会话过期、任务不存在、取消已结束任务', async () => {
     home = await mkdtemp(join(tmpdir(), 'flomo-home-'))
     let now = 1_000_000

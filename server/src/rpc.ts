@@ -28,6 +28,7 @@ type RpcDeps = Pick<
     tokenStatus(instanceId: string): Promise<{ hasToken: boolean }>
     startImport(input: FlomoStartInput): Promise<{ jobId: string }>
     job(id: string): FlomoJob
+    currentJob(): FlomoJob | null
     cancelJob(id: string): { ok: true }
   }
 }
@@ -102,6 +103,7 @@ export function createRpcRouter(deps: RpcDeps) {
       tokenStatus: os.flomo.tokenStatus.handler(guarded((input) => deps.flomo.tokenStatus(input.instanceId))),
       startImport: os.flomo.startImport.handler(guarded((input) => deps.flomo.startImport(input))),
       job: os.flomo.job.handler(guarded((input) => deps.flomo.job(input.id))),
+      currentJob: os.flomo.currentJob.handler(guardedNoInput(() => deps.flomo.currentJob())),
       cancelJob: os.flomo.cancelJob.handler(guarded((input) => deps.flomo.cancelJob(input.id))),
     },
 

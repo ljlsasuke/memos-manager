@@ -1,5 +1,8 @@
 import type { FlomoJob, FlomoPreview, Instance, InstanceView } from '@memos-manager/shared'
 
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+
 import type { MemosClient } from './memos-client'
 import type { FlomoNote, FlomoParseResult } from './parser'
 
@@ -63,10 +66,80 @@ export class FlomoImportService {
   private readonly deps: FlomoImportDeps
   private readonly sessions = new Map<string, PreviewSession>()
   private readonly jobs = new Map<string, InternalJob>()
+  private readonly jobFile: string
 
   constructor(deps: FlomoImportDeps) {
     this.deps = deps
     this.store = new FlomoStore(deps.homeDir)
+    this.jobFile = join(deps.homeDir, 'flomo-job.json')
+    this.restoreLastJob()
+  }
+
+  /** 管理器重启后恢复最近一次任务快照；正在跑的任务标记为中断 */
+  private restoreLastJob() {
+    if (!existsSync(this.jobFile)) return
+    try {
+      const raw = JSON.parse(readFileSync(this.jobFile, 'utf8')) as Partial<FlomoJob>
+      if (
+        typeof raw.id !== 'string' ||
+        typeof raw.instanceId !== 'string' ||
+        typeof raw.startedAt !== 'string' ||
+        typeof raw.status !== 'string'
+      ) {
+        return
+      }
+      if (
+        raw.status !== 'running' &&
+        raw.status !== 'done' &&
+        raw.status !== 'failed' &&
+        raw.status !== 'cancelled'
+      ) {
+        return
+      }
+      const now = this.now()
+      const finishedAt = typeof raw.finishedAt === 'string' ? raw.finishedAt : null
+      if (raw.status !== 'running' && finishedAt) {
+        const finishedMs = Date.parse(finishedAt)
+        if (!Number.isFinite(finishedMs) || now - finishedMs > JOB_TTL_MS) return
+      }
+      const job: InternalJob = {
+        id: raw.id,
+        instanceId: raw.instanceId,
+        status: raw.status,
+        total: Number(raw.total ?? 0),
+        processed: Number(raw.processed ?? 0),
+        created: Number(raw.created ?? 0),
+        skipped: Number(raw.skipped ?? 0),
+        failed: Number(raw.failed ?? 0),
+        errors: Array.isArray(raw.errors) ? raw.errors.map((item) => ({ ...item })) : [],
+        startedAt: raw.startedAt,
+        finishedAt,
+        cancelled: false,
+        expiresAt: now + JOB_TTL_MS,
+      }
+      if (job.status === 'running') {
+        job.status = 'failed'
+        job.finishedAt = new Date(now).toISOString()
+        if (job.errors.length < MAX_ERRORS) {
+          job.errors.push({ index: -1, timestamp: '', message: '管理器重启，导入任务已中断' })
+        }
+        this.persistJob(job)
+      }
+      this.jobs.set(job.id, job)
+    } catch {
+      /* 损坏的旧快照直接忽略 */
+    }
+  }
+
+  private persistJob(job: InternalJob): void {
+    try {
+      mkdirSync(dirname(this.jobFile), { recursive: true })
+      const tmp = `${this.jobFile}.${process.pid}.tmp`
+      writeFileSync(tmp, JSON.stringify(this.toPublicJob(job), null, 2), 'utf8')
+      renameSync(tmp, this.jobFile)
+    } catch {
+      /* 快照写入失败不影响导入 */
+    }
   }
 
   private now(): number {
@@ -151,6 +224,7 @@ export class FlomoImportService {
 
     const job: InternalJob = {
       id: crypto.randomUUID(),
+      instanceId: instance.id,
       status: 'running',
       total: session.parsed.notes.length,
       processed: skippedIndexes.size,
@@ -164,12 +238,14 @@ export class FlomoImportService {
       expiresAt: 0,
     }
     this.jobs.set(job.id, job)
+    this.persistJob(job)
 
     if (entries.length === 0) {
       job.status = 'done'
       job.processed = job.total
       job.finishedAt = new Date(this.now()).toISOString()
       job.expiresAt = this.now() + JOB_TTL_MS
+      this.persistJob(job)
       return { jobId: job.id }
     }
 
@@ -249,12 +325,14 @@ export class FlomoImportService {
     } finally {
       job.finishedAt = new Date(this.now()).toISOString()
       job.expiresAt = this.now() + JOB_TTL_MS
+      this.persistJob(job)
     }
   }
 
   private toPublicJob(job: InternalJob): FlomoJob {
     return {
       id: job.id,
+      instanceId: job.instanceId,
       status: job.status,
       total: job.total,
       processed: job.processed,
@@ -272,6 +350,17 @@ export class FlomoImportService {
     const job = this.jobs.get(id)
     if (!job) throw new AppError('导入任务不存在或已过期', 404)
     return this.toPublicJob(job)
+  }
+
+  /** 最近一个运行中的任务，否则返回最近一次结束的任务（用于前端切路由/刷新后恢复状态） */
+  currentJob(): FlomoJob | null {
+    this.prune()
+    const all = [...this.jobs.values()]
+    const running = all
+      .filter((job) => job.status === 'running')
+      .toSorted((a, b) => b.startedAt.localeCompare(a.startedAt))[0]
+    const latest = running ?? all.toSorted((a, b) => b.startedAt.localeCompare(a.startedAt))[0]
+    return latest ? this.toPublicJob(latest) : null
   }
 
   cancelJob(id: string): { ok: true } {

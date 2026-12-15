@@ -114,6 +114,23 @@ function makeDeps() {
         if (id === 'missing') throw new AppError('导入任务不存在或已过期', 404)
         return {
           id,
+          instanceId: 'i1',
+          status: 'done' as const,
+          total: 1,
+          processed: 1,
+          created: 1,
+          skipped: 0,
+          failed: 0,
+          errors: [],
+          startedAt: '2026-01-01T00:00:00.000Z',
+          finishedAt: '2026-01-01T00:00:01.000Z',
+        }
+      },
+      currentJob: () => {
+        calls.push('currentJob')
+        return {
+          id: 'job1',
+          instanceId: 'i1',
           status: 'done' as const,
           total: 1,
           processed: 1,
@@ -225,7 +242,9 @@ describe('rpc router', () => {
     ).toEqual({ jobId: 'job1' })
     const job = await client.flomo.job({ id: 'job1' })
     expect(job.status).toBe('done')
+    expect((await client.flomo.currentJob())?.id).toBe('job1')
     expect(await client.flomo.cancelJob({ id: 'job1' })).toEqual({ ok: true })
+    expect(calls).toContain('currentJob')
     expect(calls).toContain('tokenStatus:i1')
     expect(calls).toContain('startImport:s1:i1')
     expect(calls).toContain('job:job1')

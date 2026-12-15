@@ -1,27 +1,27 @@
 import { createMemo, createSignal, For, onSettled, Show } from 'solid-js'
 
-import type { InstanceView, SystemInfo } from '@/types'
+import type { InstanceView } from '@/types'
 
 import { instancesApi } from '@/api/instances'
-import { systemApi } from '@/api/system'
 import Icon from '@/components/Icon'
 import InstanceCard from '@/pages/Instances/InstanceCard'
 import InstanceForm from '@/pages/Instances/InstanceForm'
 import * as s from '@/pages/Instances/Instances.css'
 import LogDrawer from '@/pages/Instances/LogDrawer'
 import { paths } from '@/router'
+import { appStore } from '@/stores/app'
 import * as u from '@/styles/ui.css'
 
-const POLL_MS = 3000
-
 export default function Instances() {
-  const [system, setSystem] = createSignal<SystemInfo | null>(null)
-  const [instances, setInstances] = createSignal<InstanceView[]>([])
   const [busyId, setBusyId] = createSignal<string | null>(null)
   const [error, setError] = createSignal<string | null>(null)
   const [notice, setNotice] = createSignal<string | null>(null)
   const [formFor, setFormFor] = createSignal<InstanceView | 'new' | null>(null)
   const [logFor, setLogFor] = createSignal<InstanceView | null>(null)
+
+  const system = appStore.system
+  const instances = appStore.instances
+  const loading = appStore.loading
 
   const runningCount = createMemo(() => instances().filter((i) => i.status === 'running').length)
   const needSetup = createMemo(() => {
@@ -33,6 +33,11 @@ export default function Instances() {
     if (!sys) return ''
     return sys.memosExe ? `配置的 memos.exe 不存在：${sys.memosExe}` : '还没有配置 memos.exe，实例无法启动'
   })
+  const displayError = () => error() ?? appStore.error()
+  const dismissError = () => {
+    setError(null)
+    appStore.clearError()
+  }
 
   let noticeTimer: number | undefined
   const showNotice = (text: string) => {
@@ -41,25 +46,8 @@ export default function Instances() {
     noticeTimer = window.setTimeout(() => setNotice(null), 2500)
   }
 
-  const refresh = async () => {
-    try {
-      const [sys, list] = await Promise.all([systemApi.system(), instancesApi.list()])
-      setSystem(sys)
-      setInstances(list)
-      setError(null)
-    } catch (err) {
-      setError((err as Error).message)
-    }
-  }
-
-  // 首次加载 + 轮询；返回的清理函数在组件销毁时执行
   onSettled(() => {
-    void refresh()
-    const timer = window.setInterval(() => void refresh(), POLL_MS)
-    return () => {
-      window.clearInterval(timer)
-      window.clearTimeout(noticeTimer)
-    }
+    return () => window.clearTimeout(noticeTimer)
   })
 
   const run = async (id: string, fn: () => Promise<unknown>, label: string) => {
@@ -68,7 +56,7 @@ export default function Instances() {
     try {
       await fn()
       showNotice(`${label}成功`)
-      await refresh()
+      await appStore.refresh()
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -116,7 +104,7 @@ export default function Instances() {
           </p>
         </div>
         <div class={u.row}>
-          <button class={u.btn.ghost} onClick={() => void refresh()}>
+          <button class={u.btn.ghost} onClick={() => void appStore.refresh()}>
             刷新
           </button>
           <button class={u.btn.primary} onClick={() => setFormFor('new')}>
@@ -134,11 +122,11 @@ export default function Instances() {
         </div>
       </Show>
 
-      <Show when={error()}>
+      <Show when={displayError()}>
         {(msg) => (
           <div class={u.bannerError} role="alert">
             {msg()}
-            <button class={u.bannerDismiss} onClick={() => setError(null)} aria-label="关闭">
+            <button class={u.bannerDismiss} onClick={dismissError} aria-label="关闭">
               <Icon name="close" size={12} />
             </button>
           </div>
@@ -161,7 +149,14 @@ export default function Instances() {
           )}
         </For>
 
-        <Show when={instances().length === 0}>
+        <Show when={loading() && instances().length === 0}>
+          <div class={s.empty}>
+            <h3 class={s.emptyTitle}>正在加载实例…</h3>
+            <p class={s.emptyText}>正在从管理器读取实例列表，请稍候。</p>
+          </div>
+        </Show>
+
+        <Show when={!loading() && instances().length === 0}>
           <div class={s.empty}>
             <h3 class={s.emptyTitle}>还没有任何实例</h3>
             <p class={s.emptyText}>点右上角「新建实例」，选一个数据目录和一个空闲端口即可。</p>
@@ -177,7 +172,7 @@ export default function Instances() {
             onClose={() => setFormFor(null)}
             onSaved={() => {
               showNotice('已保存')
-              void refresh()
+              void appStore.refresh()
             }}
             onError={(message) => setError(message)}
           />

@@ -53,6 +53,28 @@ export const statValue = style({
   color: vars.color.text,
 })
 
+export const tagSection = style({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: '6px',
+})
+
+export const tagLabel = style({
+  flex: '0 0 auto',
+  whiteSpace: 'nowrap',
+  fontSize: '11.5px',
+  color: vars.color.dimmer,
+})
+
+export const tagList = style({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: '6px',
+  minWidth: 0,
+})
+
 export const noteList = style({
   display: 'flex',
   flexDirection: 'column',

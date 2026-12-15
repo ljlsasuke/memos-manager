@@ -1,18 +1,21 @@
-import { createMemo, createSignal, For, onCleanup, onSettled, Show } from 'solid-js'
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js'
 
-import type { FlomoJob, FlomoPreview, InstanceView, SystemInfo } from '@/types'
+import type { FlomoJob } from '@/types'
 
-import { flomoApi } from '@/api/flomo'
-import { instancesApi } from '@/api/instances'
-import { systemApi } from '@/api/system'
 import Icon from '@/components/Icon'
 import * as c from '@/pages/Import/Import.css'
 import InstanceForm from '@/pages/Instances/InstanceForm'
+import { appStore } from '@/stores/app'
+import {
+  cancelFlomoImport,
+  flomoImportStore as store,
+  selectFlomoInstance,
+  startFlomoImport,
+  uploadFlomoFile,
+} from '@/stores/flomoImport'
 import * as p from '@/styles/placeholder.css'
 import * as s from '@/styles/settings.css'
 import * as u from '@/styles/ui.css'
-
-const JOB_POLL_MS = 500
 
 const STATUS_TEXT: Record<FlomoJob['status'], string> = {
   running: '导入中',
@@ -22,151 +25,44 @@ const STATUS_TEXT: Record<FlomoJob['status'], string> = {
 }
 
 export default function ImportPage() {
-  const [system, setSystem] = createSignal<SystemInfo | null>(null)
-  const [instances, setInstances] = createSignal<InstanceView[]>([])
-  const [selectedId, setSelectedId] = createSignal('')
-  const [preview, setPreview] = createSignal<FlomoPreview | null>(null)
-  const [uploading, setUploading] = createSignal(false)
-  const [hasToken, setHasToken] = createSignal(false)
-  const [token, setToken] = createSignal('')
-  const [rememberToken, setRememberToken] = createSignal(true)
-  const [skipDuplicates, setSkipDuplicates] = createSignal(true)
-  const [timezoneOffset, setTimezoneOffset] = createSignal(-new Date().getTimezoneOffset())
-  const [starting, setStarting] = createSignal(false)
-  const [job, setJob] = createSignal<FlomoJob | null>(null)
-  const [error, setError] = createSignal<string | null>(null)
   const [showForm, setShowForm] = createSignal(false)
 
-  let disposed = false
-  onCleanup(() => {
-    disposed = true
-  })
+  const selectedInstance = createMemo(() => appStore.instances().find((i) => i.id === store.selectedId()))
 
-  const selectedInstance = createMemo(() => instances().find((i) => i.id === selectedId()))
-
-  const checkToken = (id: string) => {
-    if (!id) {
-      setHasToken(false)
-      return
-    }
-    void flomoApi
-      .tokenStatus(id)
-      .then((res) => setHasToken(res.hasToken))
-      .catch(() => setHasToken(false))
-  }
-
-  const loadInstanceInfo = async (preferId?: string) => {
-    const [list, sys] = await Promise.all([instancesApi.list(), systemApi.system()])
-    setSystem(sys)
-    setInstances(list)
-    const current = preferId ?? selectedId()
-    let nextId = ''
-    if (current && list.some((i) => i.id === current)) {
-      nextId = current
-    } else if (!current && list.length) {
-      nextId = (list.find((i) => i.healthy) ?? list[0]!).id
-    }
-    if (nextId) {
-      setSelectedId(nextId)
-      checkToken(nextId)
-    }
-  }
-
-  onSettled(() => {
-    void loadInstanceInfo().catch((err: Error) => setError(err.message))
-  })
-
-  const selectInstance = (id: string) => {
-    setSelectedId(id)
-    setToken('')
-    setHasToken(false)
-    checkToken(id)
-  }
-
-  const onFile = async (file: File) => {
-    setError(null)
-    setJob(null)
-    setPreview(null)
-    setUploading(true)
-    try {
-      const result = await flomoApi.uploadPreview(file)
-      setPreview(result)
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setUploading(false)
-    }
-  }
-
-  const pollJob = async (jobId: string) => {
-    while (!disposed) {
-      const current = await flomoApi.job(jobId)
-      if (disposed) return
-      setJob(current)
-      if (current.status !== 'running') {
-        if (current.created > 0) {
-          void loadInstanceInfo(selectedId()).catch(() => undefined)
-        }
-        return
+  // 实例列表由全局 store 轮询；这里只负责首次选中默认实例
+  createEffect(
+    () => ({
+      list: appStore.instances(),
+      loading: appStore.loading(),
+      current: store.selectedId(),
+      jobStatus: store.job()?.status,
+    }),
+    ({ list, loading, current, jobStatus }) => {
+      if (loading || list.length === 0) return
+      if (current && !list.some((item) => item.id === current)) {
+        if (jobStatus !== 'running') selectFlomoInstance('')
       }
-      await new Promise((resolve) => setTimeout(resolve, JOB_POLL_MS))
-    }
-  }
+      store.ensureDefaultInstance()
+    },
+  )
 
-  const start = async () => {
-    const currentPreview = preview()
-    const inst = selectedInstance()
-    if (!currentPreview || !inst) return
-    const rawToken = token().trim()
-    if (!rawToken && !hasToken()) {
-      setError('请先填写 Memos Access Token')
-      return
-    }
-    setError(null)
-    setJob(null)
-    setStarting(true)
-    try {
-      const { jobId } = await flomoApi.startImport({
-        sessionId: currentPreview.sessionId,
-        instanceId: inst.id,
-        ...(rawToken ? { token: rawToken } : {}),
-        rememberToken: rememberToken(),
-        timezoneOffsetMinutes: timezoneOffset(),
-        skipDuplicates: skipDuplicates(),
-      })
-      if (rawToken && rememberToken()) setHasToken(true)
-      await pollJob(jobId)
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setStarting(false)
-    }
-  }
-
-  const cancel = async () => {
-    const current = job()
-    if (!current || current.status !== 'running') return
-    try {
-      await flomoApi.cancelJob(current.id)
-    } catch (err) {
-      setError((err as Error).message)
-    }
+  const onFile = (file: File) => {
+    void uploadFlomoFile(file)
   }
 
   const onSavedNewInstance = () => {
     setShowForm(false)
-    void instancesApi
-      .list()
-      .then((list) => {
-        setInstances(list)
-        const newest = list.at(-1)
-        if (newest) selectInstance(newest.id)
+    void appStore
+      .refresh()
+      .then(() => {
+        const newest = appStore.instances().at(-1)
+        if (newest) selectFlomoInstance(newest.id)
       })
-      .catch((err: Error) => setError(err.message))
+      .catch((err: Error) => store.reportError(err.message))
   }
 
   const percent = () => {
-    const current = job()
+    const current = store.job()
     if (!current || current.total === 0) return 0
     return Math.min(100, Math.round((current.processed / current.total) * 100))
   }
@@ -180,11 +76,16 @@ export default function ImportPage() {
         </p>
       </div>
 
-      <Show when={error()}>
+      <Show when={store.error()}>
         {(message) => (
           <div class={u.bannerError} role="alert">
             {message()}
-            <button type="button" class={u.bannerDismiss} onClick={() => setError(null)} aria-label="关闭">
+            <button
+              type="button"
+              class={u.bannerDismiss}
+              onClick={() => store.clearError()}
+              aria-label="关闭"
+            >
               <Icon name="close" size={12} />
             </button>
           </div>
@@ -197,19 +98,19 @@ export default function ImportPage() {
           <input
             type="file"
             accept=".zip,application/zip"
-            disabled={uploading() || starting()}
+            disabled={store.uploading() || store.starting()}
             onChange={(e) => {
               const file = e.currentTarget.files?.[0]
               e.currentTarget.value = ''
-              if (file) void onFile(file)
+              if (file) onFile(file)
             }}
           />
           <span class={s.hint}>
-            {uploading() ? '正在解析导出文件…' : '只在本机服务端解析，不会把笔记发送到外部服务'}
+            {store.uploading() ? '正在解析导出文件…' : '只在本机服务端解析，不会把笔记发送到外部服务'}
           </span>
         </div>
 
-        <Show when={preview()}>
+        <Show when={store.preview()}>
           {(pv) => (
             <>
               <div class={c.summaryGrid}>
@@ -245,9 +146,11 @@ export default function ImportPage() {
               </div>
 
               <Show when={pv().summary.tags.length > 0}>
-                <div class={u.row}>
-                  <span class={s.hint}>标签：</span>
-                  <For each={pv().summary.tags}>{(tag) => <span class={u.badge}>#{tag}</span>}</For>
+                <div class={c.tagSection}>
+                  <span class={c.tagLabel}>标签：</span>
+                  <div class={c.tagList}>
+                    <For each={pv().summary.tags}>{(tag) => <span class={u.badge}>#{tag}</span>}</For>
+                  </div>
                 </div>
               </Show>
 
@@ -292,19 +195,19 @@ export default function ImportPage() {
         </Show>
       </section>
 
-      <Show when={preview()}>
+      <Show when={store.preview()}>
         <section class={c.card}>
           <h3 class={c.cardTitle}>2. 选择目标 Memos 实例</h3>
 
           <div class={c.targetRow}>
             <select
               class={c.select}
-              value={selectedId()}
-              disabled={starting()}
-              onChange={(e) => selectInstance(e.currentTarget.value)}
+              value={store.selectedId()}
+              disabled={store.starting()}
+              onChange={(e) => selectFlomoInstance(e.currentTarget.value)}
             >
-              <option value="">请选择实例</option>
-              <For each={instances()}>
+              <option value="">{appStore.loading() ? '实例加载中…' : '请选择实例'}</option>
+              <For each={appStore.instances()}>
                 {(inst) => (
                   <option value={inst.id}>
                     {inst.name}（{inst.healthy ? '运行中' : '未运行'} · :{inst.effectivePort}）
@@ -312,7 +215,12 @@ export default function ImportPage() {
                 )}
               </For>
             </select>
-            <button type="button" class={u.btn.ghost} disabled={starting()} onClick={() => setShowForm(true)}>
+            <button
+              type="button"
+              class={u.btn.ghost}
+              disabled={store.starting()}
+              onClick={() => setShowForm(true)}
+            >
               新建实例
             </button>
             <Show when={selectedInstance()}>
@@ -342,23 +250,25 @@ export default function ImportPage() {
                 type="password"
                 autocomplete="off"
                 class={[u.mono, s.grow]}
-                value={token()}
-                disabled={starting()}
+                value={store.token()}
+                disabled={store.starting()}
                 placeholder={
-                  hasToken() ? '已保存令牌，留空继续使用已保存的' : '在 Memos 设置 → 访问令牌 中创建后粘贴'
+                  store.hasToken()
+                    ? '已保存令牌，留空继续使用已保存的'
+                    : '在 Memos 设置 → 访问令牌 中创建后粘贴'
                 }
-                onInput={(e) => setToken(e.currentTarget.value)}
+                onInput={(e) => store.setToken(e.currentTarget.value)}
               />
-              <Show when={hasToken()}>
+              <Show when={store.hasToken()}>
                 <span class={u.badge}>已保存令牌</span>
               </Show>
             </div>
             <label class={c.checkLabel}>
               <input
                 type="checkbox"
-                checked={rememberToken()}
-                disabled={starting()}
-                onChange={(e) => setRememberToken(e.currentTarget.checked)}
+                checked={store.rememberToken()}
+                disabled={store.starting()}
+                onChange={(e) => store.setRememberToken(e.currentTarget.checked)}
               />
               在本机保存这个实例的令牌
             </label>
@@ -371,9 +281,9 @@ export default function ImportPage() {
               aria-label="时区偏移（分钟，相对 UTC）"
               type="number"
               class={c.numInput}
-              value={timezoneOffset()}
-              disabled={starting()}
-              onInput={(e) => setTimezoneOffset(Number(e.currentTarget.value) || 0)}
+              value={store.timezoneOffset()}
+              disabled={store.starting()}
+              onInput={(e) => store.setTimezoneOffset(Number(e.currentTarget.value) || 0)}
             />
           </div>
 
@@ -381,9 +291,9 @@ export default function ImportPage() {
             <label class={c.checkLabel}>
               <input
                 type="checkbox"
-                checked={skipDuplicates()}
-                disabled={starting()}
-                onChange={(e) => setSkipDuplicates(e.currentTarget.checked)}
+                checked={store.skipDuplicates()}
+                disabled={store.starting()}
+                onChange={(e) => store.setSkipDuplicates(e.currentTarget.checked)}
               />
               跳过以前已导入的笔记（按内容指纹去重）
             </label>
@@ -393,24 +303,19 @@ export default function ImportPage() {
             <button
               type="button"
               class={u.btn.primary}
-              disabled={starting() || !preview() || !selectedInstance()}
-              onClick={() => void start()}
+              disabled={store.starting() || !store.preview() || !selectedInstance()}
+              onClick={() => void startFlomoImport()}
             >
-              {starting() ? '导入中…' : '开始导入'}
+              {store.starting() ? '导入中…' : '开始导入'}
             </button>
-            <Show when={job()?.status === 'running'}>
-              <button type="button" class={u.btn.ghost} onClick={() => void cancel()}>
-                取消导入
-              </button>
-            </Show>
           </div>
         </section>
       </Show>
 
-      <Show when={starting() || job()}>
+      <Show when={store.starting() || store.job()}>
         <section class={c.card}>
           <h3 class={c.cardTitle}>3. 导入进度</h3>
-          <Show when={job()} fallback={<p class={c.hint}>正在提交导入任务…</p>}>
+          <Show when={store.job()} fallback={<p class={c.hint}>正在提交导入任务…</p>}>
             {(j) => (
               <>
                 <div class={c.jobStats}>
@@ -424,6 +329,13 @@ export default function ImportPage() {
                 </div>
                 <div class={c.progressTrack}>
                   <div class={c.progressBar} style={{ width: `${percent()}%` }} />
+                </div>
+                <div class={c.actions}>
+                  <Show when={j().status === 'running'}>
+                    <button type="button" class={u.btn.ghost} onClick={() => void cancelFlomoImport()}>
+                      取消导入
+                    </button>
+                  </Show>
                 </div>
                 <Show when={j().errors.length > 0}>
                   <ul class={c.errorList}>
@@ -446,10 +358,10 @@ export default function ImportPage() {
       <Show when={showForm()}>
         <InstanceForm
           initial={null}
-          system={system()}
+          system={appStore.system()}
           onClose={() => setShowForm(false)}
           onSaved={onSavedNewInstance}
-          onError={(message) => setError(message)}
+          onError={(message) => store.reportError(message)}
         />
       </Show>
     </div>

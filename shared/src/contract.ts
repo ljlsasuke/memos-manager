@@ -52,6 +52,7 @@ export const contract = {
       )
       .output(z.object({ jobId: z.string() })),
     job: oc.input(IdInputSchema).output(FlomoJobSchema),
+    currentJob: oc.output(FlomoJobSchema.nullable()),
     cancelJob: oc.input(IdInputSchema).output(OkResultSchema),
   },
 }

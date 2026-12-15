@@ -18,6 +18,7 @@ export interface FlomoApi {
   uploadPreview(file: File): Promise<FlomoPreview>
   startImport(input: FlomoStartInput): Promise<{ jobId: string }>
   job(id: string): Promise<FlomoJob>
+  currentJob(): Promise<FlomoJob | null>
   cancelJob(id: string): Promise<{ ok: true }>
   tokenStatus(instanceId: string): Promise<{ hasToken: boolean }>
 }
@@ -55,6 +56,10 @@ class FlomoApiClient implements FlomoApi {
 
   job(id: string): Promise<FlomoJob> {
     return orpc.flomo.job({ id })
+  }
+
+  currentJob(): Promise<FlomoJob | null> {
+    return orpc.flomo.currentJob()
   }
 
   cancelJob(id: string): Promise<{ ok: true }> {
