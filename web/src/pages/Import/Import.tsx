@@ -311,6 +311,11 @@ export default function ImportPage() {
             </label>
           </div>
 
+          <p class={c.hint}>
+            已知限制：flomo 导出文件不含笔记 ID，笔记间的内部链接
+            （v.flomoapp.com/mine/?memo_id=…）无法自动转换为 Memos 内部引用， 会以原始链接形式保留在正文中。
+          </p>
+
           <div class={c.actions}>
             <button
               type="button"
