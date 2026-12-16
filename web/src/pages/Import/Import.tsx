@@ -24,6 +24,27 @@ const STATUS_TEXT: Record<FlomoJob['status'], string> = {
   cancelled: '已取消',
 }
 
+const percentOf = (job: FlomoJob | null) => {
+  if (!job || job.total === 0) return 0
+  return Math.min(100, Math.round((job.processed / job.total) * 100))
+}
+
+const fmtDuration = (ms: number) => {
+  const totalSec = Math.round(ms / 1000)
+  const min = Math.floor(totalSec / 60)
+  const sec = totalSec % 60
+  return min > 0 ? `${min} 分 ${sec} 秒` : `${sec} 秒`
+}
+
+const hasEta = (job: FlomoJob | null) => {
+  const eta = job?.etaMs
+  return eta != null && eta > 0
+}
+
+const onFile = (file: File) => {
+  void uploadFlomoFile(file)
+}
+
 export default function ImportPage() {
   const [showForm, setShowForm] = createSignal(false)
 
@@ -46,10 +67,6 @@ export default function ImportPage() {
     },
   )
 
-  const onFile = (file: File) => {
-    void uploadFlomoFile(file)
-  }
-
   const onSavedNewInstance = () => {
     setShowForm(false)
     void appStore
@@ -57,14 +74,9 @@ export default function ImportPage() {
       .then(() => {
         const newest = appStore.instances().at(-1)
         if (newest) selectFlomoInstance(newest.id)
+        return undefined
       })
       .catch((err: Error) => store.reportError(err.message))
-  }
-
-  const percent = () => {
-    const current = store.job()
-    if (!current || current.total === 0) return 0
-    return Math.min(100, Math.round((current.processed / current.total) * 100))
   }
 
   return (
@@ -321,14 +333,31 @@ export default function ImportPage() {
                 <div class={c.jobStats}>
                   <span>状态：{STATUS_TEXT[j().status]}</span>
                   <span>
-                    进度：{j().processed} / {j().total}（{percent()}%）
+                    进度：{j().processed} / {j().total}（{percentOf(j())}%）
                   </span>
                   <span>成功：{j().created}</span>
                   <span>跳过：{j().skipped}</span>
                   <span>失败：{j().failed}</span>
                 </div>
+                <Show when={j().status === 'running'}>
+                  <div class={c.jobStats}>
+                    <span>已用时间：{fmtDuration(j().elapsedMs)}</span>
+                    <Show when={j().ratePerMinute != null}>
+                      <span>速度：{Math.round(j().ratePerMinute!)} 条/分钟</span>
+                    </Show>
+                    <Show when={hasEta(store.job())}>
+                      <span>预计剩余：{fmtDuration(store.job()?.etaMs ?? 0)}</span>
+                    </Show>
+                    <Show when={j().avgRequestMs != null}>
+                      <span>平均请求：{Math.round(j().avgRequestMs!)}</span>
+                    </Show>
+                    <Show when={j().retryCount > 0}>
+                      <span>重试：{j().retryCount} 次</span>
+                    </Show>
+                  </div>
+                </Show>
                 <div class={c.progressTrack}>
-                  <div class={c.progressBar} style={{ width: `${percent()}%` }} />
+                  <div class={c.progressBar} style={{ width: `${percentOf(j())}%` }} />
                 </div>
                 <div class={c.actions}>
                   <Show when={j().status === 'running'}>

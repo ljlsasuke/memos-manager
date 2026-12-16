@@ -16,6 +16,8 @@ import * as u from '@/styles/ui.css'
 export default function SettingsPage() {
   const [system, setSystem] = createSignal<SystemInfo | null>(null)
   const [path, setPath] = createSignal('')
+  const [rateLimitDisabled, setRateLimitDisabled] = createSignal(false)
+  const [rateLimitChanged, setRateLimitChanged] = createSignal(false)
   const [browseDir, setBrowseDir] = createSignal('')
   const [browsing, setBrowsing] = createSignal(true)
   const [check, setCheck] = createSignal<{ ok: boolean; text: string } | null>(null)
@@ -27,6 +29,8 @@ export default function SettingsPage() {
   const applySystem = (sys: SystemInfo) => {
     setSystem(sys)
     setPath(sys.memosExe)
+    setRateLimitDisabled(sys.rateLimitDisabled)
+    setRateLimitChanged(false)
     setBrowseDir(dirOf(sys.memosExe))
   }
 
@@ -66,10 +70,16 @@ export default function SettingsPage() {
     setError(null)
     setNotice(null)
     try {
-      const sys = await systemApi.updateConfig(path())
+      const sys = await systemApi.updateConfig(path(), { rateLimitDisabled: rateLimitDisabled() })
       applySystem(sys)
       setCheck(null)
-      setNotice('设置已保存')
+      setNotice(
+        rateLimitChanged() && sys.rateLimitDisabled !== rateLimitDisabled()
+          ? '设置已保存'
+          : rateLimitChanged()
+            ? '设置已保存。限流开关已变更，重启实例后生效'
+            : '设置已保存',
+      )
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -129,6 +139,29 @@ export default function SettingsPage() {
               }}
               onError={(message) => setError(message)}
             />
+          </Show>
+
+          <label class={f.checkbox}>
+            <input
+              type="checkbox"
+              class={f.checkboxInput}
+              checked={rateLimitDisabled()}
+              onChange={(e) => {
+                setRateLimitDisabled(e.currentTarget.checked)
+                setRateLimitChanged(true)
+              }}
+            />
+            <span class={f.checkboxLabel}>
+              关闭实例 API 限流（--rate-limit=false）
+              <small class={f.checkboxHint}>
+                Memos 默认限制写入 120 条/分钟，批量导入会被限流拖慢（约 3 倍耗时）。
+                实例只监听本机，无公网滥用风险，可安全关闭。仅对之后新启动的实例生效， 已运行的实例需重启。
+              </small>
+            </span>
+          </label>
+
+          <Show when={rateLimitChanged()}>
+            <div class={s.verifyOk}>限流开关已修改，保存后需重启实例才会生效。</div>
           </Show>
 
           <div class={c.actions}>

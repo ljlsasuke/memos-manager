@@ -27,7 +27,7 @@ export interface AppService {
   systemInfo(): Promise<SystemInfo>
   verifyExe(candidate: string): Promise<VerifyResult>
   resolvePath(raw: string): string
-  setMemosExe(exe: string, verifiedVersion?: string | null): Promise<void>
+  setMemosExe(exe: string, verifiedVersion?: string | null, rateLimitDisabled?: boolean): Promise<void>
   listDir(dir: string): DirListing
   findFreePort(from?: number): Promise<FreePortResult>
   listInstances(): Promise<InstanceView[]>
@@ -70,7 +70,7 @@ export async function createService(
   const stateFile = options.stateFile
   const verifyExe = options.verifyExe ?? manager.verifyExe
   let state: ManagerState = await store.loadState(stateFile)
-  manager.configure({ memosExe: state.memosExe })
+  manager.configure({ memosExe: state.memosExe, rateLimitDisabled: state.rateLimitDisabled })
 
   const persist = () => store.saveState(state, stateFile)
 
@@ -112,13 +112,22 @@ export async function createService(
       defaultDataDir: defaultDataDir(),
       defaultPort: MEMOS_DEFAULT_PORT,
       webDist,
+      rateLimitDisabled: state.rateLimitDisabled,
     }
   }
 
-  function setMemosExe(exe: string, verifiedVersion?: string | null): Promise<void> {
+  function setMemosExe(
+    exe: string,
+    verifiedVersion?: string | null,
+    rateLimitDisabled?: boolean,
+  ): Promise<void> {
     return serialize(async () => {
-      state = { ...state, memosExe: exe }
-      manager.configure({ memosExe: exe })
+      state = {
+        ...state,
+        memosExe: exe,
+        ...(rateLimitDisabled === undefined ? {} : { rateLimitDisabled }),
+      }
+      manager.configure({ memosExe: exe, rateLimitDisabled: state.rateLimitDisabled })
       await persist()
       if (exe && verifiedVersion !== undefined) {
         versionCache.path = exe

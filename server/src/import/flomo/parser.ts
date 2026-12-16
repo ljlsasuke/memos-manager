@@ -486,7 +486,7 @@ export function parseFlomoZip(data: Uint8Array, options: ParseFlomoOptions = {})
   }
 
   const entries = new Set(files.keys())
-  const htmlPaths = [...entries].filter((path) => /\.html?$/i.test(path)).sort()
+  const htmlPaths = [...entries].filter((path) => /\.html?$/i.test(path)).toSorted()
   if (!htmlPaths.length) throw new Error('压缩包中没有找到 HTML 导出文件')
 
   const notes: FlomoNote[] = []
@@ -508,7 +508,7 @@ export function parseFlomoZip(data: Uint8Array, options: ParseFlomoOptions = {})
   if (!notes.length) throw new Error('未在压缩包中识别到有效的 flomo 笔记')
   notes.sort((a, b) => a.timestamp.localeCompare(b.timestamp))
 
-  return { notes, skipped, warnings, entries: [...entries].sort(), files }
+  return { notes, skipped, warnings, entries: [...entries].toSorted(), files }
 }
 
 export interface FlomoPreviewSummary {

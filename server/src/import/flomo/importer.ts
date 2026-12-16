@@ -30,6 +30,8 @@ export interface ImportedNote {
   memoName?: string
   attachments: ImportedAttachment[]
   errors: string[]
+  /** 本条从开始到回调时的耗时毫秒（不含账本写入） */
+  elapsedMs?: number
 }
 
 export interface ImportFlomoResult {
@@ -76,6 +78,7 @@ export async function importFlomoToMemos(
 
   for (let i = 0; i < parsed.notes.length; i++) {
     if (options.shouldCancel?.()) break
+    const noteStart = Date.now()
     const note = parsed.notes[i]!
     const createTime = flomoTimeToIso(note.timestamp, options.timezoneOffsetMinutes)
     const entry: ImportedNote = {
@@ -97,6 +100,7 @@ export async function importFlomoToMemos(
     } catch (err) {
       failed++
       entry.errors.push((err as Error).message)
+      entry.elapsedMs = Date.now() - noteStart
       results.push(entry)
       await options.onNote?.(note, entry)
       if (isAuthFailure(err)) throw err
@@ -135,6 +139,7 @@ export async function importFlomoToMemos(
     }
 
     results.push(entry)
+    entry.elapsedMs = Date.now() - noteStart
     await options.onNote?.(note, entry)
     options.onProgress?.(i + 1, parsed.notes.length)
   }

@@ -17,6 +17,7 @@ const systemInfo: SystemInfo = {
   defaultDataDir: '/tmp/memos',
   defaultPort: 8081,
   webDist: null,
+  rateLimitDisabled: false,
 }
 
 const verifyOk: VerifyResult = { ok: true, version: '1.2.3', error: null }
@@ -124,6 +125,13 @@ function makeDeps() {
           errors: [],
           startedAt: '2026-01-01T00:00:00.000Z',
           finishedAt: '2026-01-01T00:00:01.000Z',
+          elapsedMs: 1000,
+          requestCount: 2,
+          retryCount: 0,
+          avgRequestMs: 500,
+          ratePerMinute: 60,
+          etaMs: 0,
+          logFile: null,
         }
       },
       currentJob: () => {
@@ -140,6 +148,13 @@ function makeDeps() {
           errors: [],
           startedAt: '2026-01-01T00:00:00.000Z',
           finishedAt: '2026-01-01T00:00:01.000Z',
+          elapsedMs: 1000,
+          requestCount: 2,
+          retryCount: 0,
+          avgRequestMs: 500,
+          ratePerMinute: 60,
+          etaMs: 0,
+          logFile: null,
         }
       },
       cancelJob: (id: string) => {

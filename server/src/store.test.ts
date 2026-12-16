@@ -24,6 +24,7 @@ describe('store', () => {
     const state: ManagerState = {
       version: 2,
       memosExe: 'C:/tools/memos.exe',
+      rateLimitDisabled: false,
       instances: [
         {
           id: 'a',
@@ -56,7 +57,12 @@ describe('store', () => {
   })
 
   test('loadState 读回已保存的状态', async () => {
-    const state: ManagerState = { version: 2, memosExe: '/usr/bin/memos', instances: [] }
+    const state: ManagerState = {
+      version: 2,
+      memosExe: '/usr/bin/memos',
+      rateLimitDisabled: false,
+      instances: [],
+    }
     await saveState(state, file)
 
     expect(await loadState(file)).toEqual(state)
@@ -86,5 +92,19 @@ describe('store', () => {
     expect(inst?.autoStart).toBe(false)
     expect(inst?.dataDir.length).toBeGreaterThan(0)
     expect(typeof inst?.createdAt).toBe('string')
+    // 旧状态文件无此字段：默认保持 Memos 原生行为（限流开启）
+    expect(state.rateLimitDisabled).toBe(false)
+  })
+
+  test('rateLimitDisabled 持久化并能读回', async () => {
+    const state: ManagerState = {
+      version: 2,
+      memosExe: '/usr/bin/memos',
+      rateLimitDisabled: true,
+      instances: [],
+    }
+    await saveState(state, file)
+    const loaded = await loadState(file)
+    expect(loaded.rateLimitDisabled).toBe(true)
   })
 })

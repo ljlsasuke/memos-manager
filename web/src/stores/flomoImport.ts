@@ -31,6 +31,7 @@ function checkToken(id: string): void {
     .tokenStatus(id)
     .then((res) => {
       if (selectedId() === id) setHasToken(res.hasToken)
+      return undefined
     })
     .catch(() => {
       if (selectedId() === id) setHasToken(false)
@@ -71,13 +72,14 @@ export function initFlomoStore(): void {
   void flomoApi
     .currentJob()
     .then((current) => {
-      if (!current) return
+      if (!current) return undefined
       setJob(current)
       if (current.instanceId) {
         setSelectedId(current.instanceId)
         checkToken(current.instanceId)
       }
       if (current.status === 'running') void pollJob(current.id)
+      return undefined
     })
     .catch(() => undefined)
 }

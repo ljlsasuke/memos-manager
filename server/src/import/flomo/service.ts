@@ -1,9 +1,17 @@
 import type { FlomoJob, FlomoPreview, Instance, InstanceView } from '@memos-manager/shared'
 
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 
-import type { MemosClient } from './memos-client'
+import type { MemosClient, MemosRequestInfo } from './memos-client'
 import type { FlomoNote, FlomoParseResult } from './parser'
 
 import { AppError } from '../../errors'
@@ -18,13 +26,19 @@ const JOB_TTL_MS = 30 * 60_000
 const MAX_ERRORS = 100
 const PREVIEW_NOTE_LIMIT = 30
 const PREVIEW_CONTENT_LIMIT = 200
+/** 运行中 job 的统计刷新与进度日志间隔 */
+const STATS_LOG_INTERVAL_MS = 2_000
 
 export interface FlomoImportDeps {
   homeDir: string
   findInstance(id: string): Instance | undefined
   viewInstance(inst: Instance): Promise<InstanceView>
   startInstance(id: string): Promise<InstanceView>
-  createClient?: (options: { baseUrl: string; token: string }) => MemosClient
+  createClient?: (options: {
+    baseUrl: string
+    token: string
+    onRequestDone?: (info: MemosRequestInfo) => void
+  }) => MemosClient
   now?: () => number
 }
 
@@ -45,9 +59,23 @@ interface PreviewSession {
   expiresAt: number
 }
 
-interface InternalJob extends FlomoJob {
+/** FlomoJob 中由 computeStats 动态计算、不落盘不存储的字段 */
+interface InternalJob extends Omit<
+  FlomoJob,
+  'elapsedMs' | 'requestCount' | 'retryCount' | 'avgRequestMs' | 'ratePerMinute' | 'etaMs' | 'logFile'
+> {
   cancelled: boolean
   expiresAt: number
+  /** 运行中统计的内部字段，不进公共契约 */
+  stats: {
+    requestCount: number
+    retryCount: number
+    totalRequestMs: number
+    /** 429/5xx 重试等待总毫秒 */
+    totalRetryDelayMs: number
+  }
+  /** JSONL 日志文件绝对路径；恢复的旧任务无日志 */
+  logPath: string | null
 }
 
 function cleanToken(raw: string): string {
@@ -67,11 +95,13 @@ export class FlomoImportService {
   private readonly sessions = new Map<string, PreviewSession>()
   private readonly jobs = new Map<string, InternalJob>()
   private readonly jobFile: string
+  private readonly logDir: string
 
   constructor(deps: FlomoImportDeps) {
     this.deps = deps
     this.store = new FlomoStore(deps.homeDir)
     this.jobFile = join(deps.homeDir, 'flomo-job.json')
+    this.logDir = join(deps.homeDir, 'logs')
     this.restoreLastJob()
   }
 
@@ -116,6 +146,8 @@ export class FlomoImportService {
         finishedAt,
         cancelled: false,
         expiresAt: now + JOB_TTL_MS,
+        stats: { requestCount: 0, retryCount: 0, totalRequestMs: 0, totalRetryDelayMs: 0 },
+        logPath: null,
       }
       if (job.status === 'running') {
         job.status = 'failed'
@@ -144,6 +176,58 @@ export class FlomoImportService {
 
   private now(): number {
     return this.deps.now?.() ?? Date.now()
+  }
+
+  private elapsedMs(job: InternalJob): number {
+    const end = job.finishedAt ? Date.parse(job.finishedAt) : this.now()
+    return Math.max(0, end - Date.parse(job.startedAt))
+  }
+
+  /** 计算 job 的公共统计字段（速率/平均请求耗时/ETA） */
+  private computeStats(job: InternalJob): {
+    elapsedMs: number
+    requestCount: number
+    retryCount: number
+    avgRequestMs: number | null
+    ratePerMinute: number | null
+    etaMs: number | null
+  } {
+    const elapsedMs = this.elapsedMs(job)
+    const remainingNotes = Math.max(0, job.total - job.processed)
+    const doneNotes = job.processed
+    const avgRequestMs = job.stats.requestCount > 0 ? job.stats.totalRequestMs / job.stats.requestCount : null
+    const ratePerMinute = elapsedMs > 0 && doneNotes > 0 ? (doneNotes / elapsedMs) * 60_000 : null
+    const etaMs =
+      ratePerMinute && remainingNotes > 0
+        ? (remainingNotes / ratePerMinute) * 60_000
+        : remainingNotes === 0
+          ? 0
+          : null
+    return {
+      elapsedMs,
+      requestCount: job.stats.requestCount,
+      retryCount: job.stats.retryCount,
+      avgRequestMs,
+      ratePerMinute,
+      etaMs,
+    }
+  }
+
+  /** 追加一行 JSONL 导入日志；只含计数/耗时/错误，不含笔记正文（红线） */
+  private appendJobLog(job: InternalJob, entry: Record<string, unknown>): void {
+    if (!job.logPath) return
+    try {
+      mkdirSync(dirname(this.jobFile), { recursive: true })
+      mkdirSync(dirname(job.logPath), { recursive: true })
+      appendFileSync(
+        job.logPath,
+        `${JSON.stringify({ ts: new Date(this.now()).toISOString(), ...entry })}
+`,
+        'utf8',
+      )
+    } catch {
+      /* 日志写入失败不影响导入 */
+    }
   }
 
   private prune() {
@@ -245,8 +329,9 @@ export class FlomoImportService {
       entries.push({ note, index, fingerprint: session.fingerprints[index]! })
     })
 
+    const jobId = crypto.randomUUID()
     const job: InternalJob = {
-      id: crypto.randomUUID(),
+      id: jobId,
       instanceId: instance.id,
       status: 'running',
       total: session.parsed.notes.length,
@@ -259,6 +344,8 @@ export class FlomoImportService {
       finishedAt: null,
       cancelled: false,
       expiresAt: 0,
+      stats: { requestCount: 0, retryCount: 0, totalRequestMs: 0, totalRetryDelayMs: 0 },
+      logPath: join(this.logDir, `flomo-${jobId}.jsonl`),
     }
     this.jobs.set(job.id, job)
     this.persistJob(job)
@@ -295,7 +382,24 @@ export class FlomoImportService {
     files: Map<string, Uint8Array>,
   ): Promise<void> {
     const makeClient = this.deps.createClient ?? ((options) => new DefaultMemosClient(options))
-    const client = makeClient({ baseUrl, token })
+    const client = makeClient({
+      baseUrl,
+      token,
+      onRequestDone: (info) => {
+        job.stats.requestCount++
+        job.stats.retryCount += info.attempts - 1
+        job.stats.totalRequestMs += info.elapsedMs
+        job.stats.totalRetryDelayMs += info.retryDelayMs
+        this.appendJobLog(job, {
+          event: 'request',
+          path: info.path,
+          elapsedMs: info.elapsedMs,
+          attempts: info.attempts,
+          retryDelayMs: info.retryDelayMs,
+          error: info.error,
+        })
+      },
+    })
     const infoByNote = new Map<FlomoNote, { index: number; fingerprint: string }>()
     for (const entry of entries) infoByNote.set(entry.note, entry)
 
@@ -303,6 +407,16 @@ export class FlomoImportService {
       if (job.errors.length >= MAX_ERRORS) return
       job.errors.push({ index, timestamp, message })
     }
+    const logNote = (
+      index: number,
+      timestamp: string,
+      status: 'created' | 'failed' | 'skipped-unknown',
+      elapsedMs: number,
+      attachmentsFailed: number,
+    ) => {
+      this.appendJobLog(job, { event: 'note', index, timestamp, status, elapsedMs, attachmentsFailed })
+    }
+    let lastStatsLogAt = this.now()
 
     try {
       await importFlomoToMemos(
@@ -321,6 +435,18 @@ export class FlomoImportService {
             job.processed = Math.min(job.total, job.skipped + done)
             job.processed = Math.max(job.processed, job.skipped)
             if (done === total) job.processed = job.total
+            const now = this.now()
+            if (now - lastStatsLogAt >= STATS_LOG_INTERVAL_MS) {
+              lastStatsLogAt = now
+              this.appendJobLog(job, {
+                event: 'progress',
+                processed: job.processed,
+                total: job.total,
+                requestCount: job.stats.requestCount,
+                retryCount: job.stats.retryCount,
+                elapsedMs: now - Date.parse(job.startedAt),
+              })
+            }
           },
           onNote: async (note, imported) => {
             const info = infoByNote.get(note)
@@ -331,6 +457,14 @@ export class FlomoImportService {
             } else {
               job.failed++
             }
+            const attachmentsFailed = imported.attachments.filter((a) => a.error).length
+            logNote(
+              info.index,
+              note.timestamp,
+              imported.memoName ? 'created' : 'failed',
+              imported.elapsedMs ?? 0,
+              attachmentsFailed,
+            )
             for (const message of imported.errors) pushError(info.index, note.timestamp, message)
             for (const attachment of imported.attachments) {
               if (attachment.error) {
@@ -348,6 +482,7 @@ export class FlomoImportService {
     } finally {
       job.finishedAt = new Date(this.now()).toISOString()
       job.expiresAt = this.now() + JOB_TTL_MS
+      this.appendJobLog(job, { event: 'finish', status: job.status, elapsedMs: this.elapsedMs(job) })
       this.persistJob(job)
     }
   }
@@ -365,6 +500,8 @@ export class FlomoImportService {
       errors: job.errors.map((item) => ({ ...item })),
       startedAt: job.startedAt,
       finishedAt: job.finishedAt,
+      ...this.computeStats(job),
+      logFile: job.logPath ? job.logPath : null,
     }
   }
 

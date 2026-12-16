@@ -72,7 +72,7 @@ export function createRpcRouter(deps: RpcDeps) {
       updateConfig: os.system.updateConfig.handler(async ({ input }) => {
         const raw = input.memosExe.trim()
         if (!raw) {
-          await deps.setMemosExe('')
+          await deps.setMemosExe('', undefined, input.rateLimitDisabled)
           return deps.systemInfo()
         }
         const exe = deps.resolvePath(raw)
@@ -80,7 +80,7 @@ export function createRpcRouter(deps: RpcDeps) {
         if (!check.ok) {
           throw new ORPCError('BAD_REQUEST', { message: `这个路径不可用：${check.error}` })
         }
-        await deps.setMemosExe(exe, check.version)
+        await deps.setMemosExe(exe, check.version, input.rateLimitDisabled)
         return deps.systemInfo()
       }),
 

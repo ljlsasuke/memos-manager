@@ -19,7 +19,15 @@ const IdInputSchema = z.object({ id: z.string() })
 export const contract = {
   system: {
     get: oc.output(SystemInfoSchema),
-    updateConfig: oc.input(z.object({ memosExe: z.string() })).output(SystemInfoSchema),
+    updateConfig: oc
+      .input(
+        z.object({
+          memosExe: z.string(),
+          /** 可选：仅当传入时更新；切换后需重启实例生效 */
+          rateLimitDisabled: z.boolean().optional(),
+        }),
+      )
+      .output(SystemInfoSchema),
     verifyExe: oc.input(z.object({ memosExe: z.string() })).output(VerifyResultSchema),
   },
   fs: {

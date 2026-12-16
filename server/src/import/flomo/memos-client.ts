@@ -9,6 +9,18 @@ export interface MemosClientOptions {
   sleep?: (ms: number) => Promise<void>
   maxAttempts?: number
   baseDelayMs?: number
+  /** 每个请求完成（成功或最终失败）时回调，用于耗时统计 */
+  onRequestDone?: (info: MemosRequestInfo) => void
+}
+
+export interface MemosRequestInfo {
+  path: string
+  /** 耗时毫秒数（含重试等待的总和） */
+  elapsedMs: number
+  attempts: number
+  /** 重试等待的总毫秒数 */
+  retryDelayMs: number
+  error?: string
 }
 
 export class MemosApiError extends Error {
@@ -48,6 +60,7 @@ export class MemosClient {
   private readonly sleep: (ms: number) => Promise<void>
   private readonly maxAttempts: number
   private readonly baseDelayMs: number
+  private readonly onRequestDone?: (info: MemosRequestInfo) => void
 
   constructor(options: MemosClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
@@ -56,6 +69,7 @@ export class MemosClient {
     this.sleep = options.sleep ?? ((ms) => Bun.sleep(ms))
     this.maxAttempts = options.maxAttempts ?? 4
     this.baseDelayMs = options.baseDelayMs ?? 300
+    this.onRequestDone = options.onRequestDone
   }
 
   createMemo(input: CreateMemoInput): Promise<{ name: string }> {
@@ -80,8 +94,12 @@ export class MemosClient {
   private async requestResource(path: string, body: unknown): Promise<{ name: string }> {
     if (!this.token) throw new MemosApiError('缺少 Memos Access Token', null, false)
 
+    const startedAt = Date.now()
+    let attempts = 0
+    let retryDelayMs = 0
     let lastError: unknown
     for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
+      attempts = attempt
       try {
         const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
           method: 'POST',
@@ -97,6 +115,12 @@ export class MemosClient {
           if (typeof data.name !== 'string' || !data.name) {
             throw new MemosApiError('Memos 返回了无法识别的响应（缺少 name）', res.status, false)
           }
+          this.onRequestDone?.({
+            path,
+            elapsedMs: Date.now() - startedAt,
+            attempts,
+            retryDelayMs,
+          })
           return { name: data.name }
         }
 
@@ -111,7 +135,9 @@ export class MemosClient {
         )
         if (!retryable || attempt === this.maxAttempts) throw error
         lastError = error
-        await this.sleep(this.retryDelay(attempt, res.headers.get('retry-after')))
+        const delay = this.retryDelay(attempt, res.headers.get('retry-after'))
+        retryDelayMs += delay
+        await this.sleep(delay)
       } catch (err) {
         if (err instanceof MemosApiError) {
           if (!err.retryable || attempt === this.maxAttempts) throw err
@@ -121,9 +147,18 @@ export class MemosClient {
           if (attempt === this.maxAttempts) throw error
           lastError = error
         }
-        await this.sleep(this.retryDelay(attempt, null))
+        const delay = this.retryDelay(attempt, null)
+        retryDelayMs += delay
+        await this.sleep(delay)
       }
     }
+    this.onRequestDone?.({
+      path,
+      elapsedMs: Date.now() - startedAt,
+      attempts,
+      retryDelayMs,
+      error: lastError instanceof Error ? lastError.message : undefined,
+    })
     throw lastError instanceof Error ? lastError : new MemosApiError('Memos 请求失败', null, false)
   }
 

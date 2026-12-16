@@ -27,8 +27,12 @@ export class FlomoStore {
       const tmp = `${file}.${process.pid}.tmp`
       await writeFile(tmp, JSON.stringify(data, null, 2), 'utf8')
       await rename(tmp, file)
+      return undefined
     })
-    this.writeQueue = task.catch(() => undefined)
+    this.writeQueue = task.catch(() => {
+      /* 单次写盘失败不影响后续排队任务 */
+      return undefined
+    })
     return task
   }
 
