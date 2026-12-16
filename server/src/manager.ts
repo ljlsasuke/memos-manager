@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, openSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, rmSync, writeSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
@@ -19,9 +19,12 @@ const PID_TTL_MS = 5_000
  * 由 service 在启动时和配置更新后注入，启动时只认这个值，不做任何路径猜测。
  */
 let memosExe = ''
+/** 启动实例时是否附加 --rate-limit=false（关闭 Memos 内置 API 限流） */
+let rateLimitDisabled = false
 
-export function configure(next: { memosExe: string }): void {
+export function configure(next: { memosExe: string; rateLimitDisabled?: boolean }): void {
   memosExe = next.memosExe
+  rateLimitDisabled = Boolean(next.rateLimitDisabled)
 }
 
 export function currentExe(): string {
@@ -223,6 +226,7 @@ async function startLocked(inst: Instance): Promise<InstanceView> {
   }
 
   const args = inst.noArgs ? [] : ['--port', String(eff.port), '--data', eff.dataDir]
+  if (rateLimitDisabled) args.push('--rate-limit=false')
   if (!inst.noArgs) mkdirSync(eff.dataDir, { recursive: true })
   mkdirSync(LOG_DIR, { recursive: true })
 
@@ -388,4 +392,13 @@ export { store }
 
 export function forget(id: string): void {
   runtimes.delete(id)
+}
+
+/** 删除实例的运行日志文件；日志目录结构属于 manager 内部实现，调用方不感知 */
+export function forgetLog(id: string, logDir = LOG_DIR): void {
+  try {
+    rmSync(join(logDir, `${id}.log`), { force: true })
+  } catch {
+    /* 清理失败不影响删除流程 */
+  }
 }

@@ -6,8 +6,8 @@ import { orpc } from '@/api/orpc'
 export interface SystemApi {
   /** 管理器、平台、memos 路径与版本等基本信息 */
   system(): Promise<SystemInfo>
-  /** 保存 memos 可执行文件路径（服务端会先执行 --version 验证） */
-  updateConfig(memosExe: string): Promise<SystemInfo>
+  /** 保存 memos 可执行文件路径（服务端会先执行 --version 验证）；可同时更新实例限流开关 */
+  updateConfig(memosExe: string, options?: { rateLimitDisabled?: boolean }): Promise<SystemInfo>
   /** 只验证不保存 */
   verifyExe(memosExe: string): Promise<VerifyResult>
   /** 目录浏览；dir 传空串时列出盘符（Windows）或根 */
@@ -20,8 +20,8 @@ class SystemApiClient implements SystemApi {
     return orpc.system.get()
   }
 
-  updateConfig(memosExe: string): Promise<SystemInfo> {
-    return orpc.system.updateConfig({ memosExe })
+  updateConfig(memosExe: string, options?: { rateLimitDisabled?: boolean }): Promise<SystemInfo> {
+    return orpc.system.updateConfig({ memosExe, rateLimitDisabled: options?.rateLimitDisabled })
   }
 
   verifyExe(memosExe: string): Promise<VerifyResult> {

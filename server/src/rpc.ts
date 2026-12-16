@@ -1,6 +1,9 @@
+import type { FlomoJob } from '@memos-manager/shared'
+
 import { contract } from '@memos-manager/shared/contract'
 import { implement, ORPCError } from '@orpc/server'
 
+import type { FlomoStartInput } from './import/flomo/service'
 import type { AppService } from './service'
 
 import { AppError } from './errors'
@@ -20,7 +23,15 @@ type RpcDeps = Pick<
   | 'startInstance'
   | 'stopInstance'
   | 'logs'
->
+> & {
+  flomo: {
+    tokenStatus(instanceId: string): Promise<{ hasToken: boolean }>
+    startImport(input: FlomoStartInput): Promise<{ jobId: string }>
+    job(id: string): FlomoJob
+    currentJob(): FlomoJob | null
+    cancelJob(id: string): { ok: true }
+  }
+}
 
 function mapError(err: unknown): never {
   if (err instanceof AppError) {
@@ -61,7 +72,7 @@ export function createRpcRouter(deps: RpcDeps) {
       updateConfig: os.system.updateConfig.handler(async ({ input }) => {
         const raw = input.memosExe.trim()
         if (!raw) {
-          await deps.setMemosExe('')
+          await deps.setMemosExe('', undefined, input.rateLimitDisabled)
           return deps.systemInfo()
         }
         const exe = deps.resolvePath(raw)
@@ -69,7 +80,7 @@ export function createRpcRouter(deps: RpcDeps) {
         if (!check.ok) {
           throw new ORPCError('BAD_REQUEST', { message: `这个路径不可用：${check.error}` })
         }
-        await deps.setMemosExe(exe, check.version)
+        await deps.setMemosExe(exe, check.version, input.rateLimitDisabled)
         return deps.systemInfo()
       }),
 
@@ -86,6 +97,14 @@ export function createRpcRouter(deps: RpcDeps) {
 
     port: {
       free: os.port.free.handler(guarded((input) => deps.findFreePort(input.from))),
+    },
+
+    flomo: {
+      tokenStatus: os.flomo.tokenStatus.handler(guarded((input) => deps.flomo.tokenStatus(input.instanceId))),
+      startImport: os.flomo.startImport.handler(guarded((input) => deps.flomo.startImport(input))),
+      job: os.flomo.job.handler(guarded((input) => deps.flomo.job(input.id))),
+      currentJob: os.flomo.currentJob.handler(guardedNoInput(() => deps.flomo.currentJob())),
+      cancelJob: os.flomo.cancelJob.handler(guarded((input) => deps.flomo.cancelJob(input.id))),
     },
 
     instances: {

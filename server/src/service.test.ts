@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { strToU8, zipSync } from 'fflate'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -24,8 +26,9 @@ afterEach(async () => {
 
 async function makeService(
   verifyExe?: (candidate: string) => { ok: boolean; version: string | null; error: string | null },
+  options?: { homeDir?: string },
 ) {
-  return createService(null, { stateFile, logDir, verifyExe })
+  return createService(null, { stateFile, logDir, verifyExe, ...options })
 }
 
 describe('service', () => {
@@ -137,7 +140,7 @@ describe('service', () => {
     await expect(service.startInstance('missing')).rejects.toMatchObject({ status: 404 })
   })
 
-  test('删除实例时可一并删除数据目录', async () => {
+  test('删除实例时可一并清空数据目录内容（保留目录本身）', async () => {
     const service = await makeService()
     const dataDir = join(dir, 'data-delete')
     const { port } = await service.findFreePort(20_300)
@@ -152,6 +155,135 @@ describe('service', () => {
 
     await service.removeInstance(created.id, true)
     await expect(readFile(join(dataDir, 'memos_prod.db'))).rejects.toThrow()
+    // 目录本身保留，内部已被清空
+    expect(existsSync(dataDir)).toBe(true)
+    expect((await readdir(dataDir)).length).toBe(0)
+  })
+
+  test('删除实例时清理 flomo 附属数据与实例日志', async () => {
+    const home = join(dir, 'flomo-home')
+    await mkdir(home, { recursive: true })
+    const service = await makeService(undefined, { homeDir: home })
+    const { port } = await service.findFreePort(20_400)
+    const created = await service.createInstance({
+      name: '清理',
+      noArgs: false,
+      port,
+      dataDir: join(dir, 'd-clean'),
+    })
+
+    await writeFile(join(home, 'flomo-tokens.json'), JSON.stringify({ [created.id]: 'secret-token' }))
+    await writeFile(
+      join(home, 'flomo-imports.json'),
+      JSON.stringify({ version: 1, instances: { [created.id]: { fp: 'memo1' } } }),
+    )
+    await writeFile(
+      join(home, 'flomo-job.json'),
+      JSON.stringify({
+        id: 'job1',
+        instanceId: created.id,
+        status: 'done',
+        total: 1,
+        processed: 1,
+        created: 1,
+        skipped: 0,
+        failed: 0,
+        errors: [],
+        startedAt: new Date().toISOString(),
+        finishedAt: new Date().toISOString(),
+      }),
+    )
+    const logFile = join(logDir, `${created.id}.log`)
+    await mkdir(logDir, { recursive: true })
+    await writeFile(logFile, 'log')
+
+    await service.removeInstance(created.id)
+
+    expect(await readFile(join(home, 'flomo-tokens.json'), 'utf8')).not.toContain(created.id)
+    expect(await readFile(join(home, 'flomo-imports.json'), 'utf8')).not.toContain(created.id)
+    expect(existsSync(join(home, 'flomo-job.json'))).toBe(false)
+    expect(existsSync(logFile)).toBe(false)
+  })
+
+  test('导入链路集成：真实删除实例后，flomo 附属数据与快照被接线清理', async () => {
+    // 与上一个测试的区别：不手写 JSON 预置文件，而是真实走一遍
+    // 导入（预览 → startImport → 落账本/存 token/写快照），再删实例，
+    // 验证 service.ts 编排层确实把清理调用接上了（防止 forgetInstance 等
+    // 方法存在但从未被调用这类 wiring 回归）
+    const home = join(dir, 'flomo-home-wiring')
+    await mkdir(home, { recursive: true })
+    const service = await makeService(undefined, { homeDir: home })
+
+    // 用假 Memos 接住导入请求
+    let memoSeq = 0
+    const fakeServer = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: () => {
+        memoSeq++
+        return Response.json({ name: `memos/${memoSeq}` })
+      },
+    })
+
+    const created = await service.createInstance({
+      name: '接线',
+      noArgs: false,
+      port: fakeServer.port,
+      dataDir: join(dir, 'd-wiring'),
+    })
+
+    const flomo = service.flomo
+    const zip = zipSync({
+      'index.html': strToU8(
+        `<!doctype html><html><body><div class="memos">` +
+          `<div class="memo"><div class="time">2026-12-01 09:30:00</div>` +
+          `<div class="content"><p>集成测试 #测试</p></div></div>` +
+          `</body></html>`,
+      ),
+    })
+    const preview = flomo.createPreview(zip)
+    expect(preview.summary.total).toBe(1)
+
+    const { jobId } = await flomo.startImport({
+      sessionId: preview.sessionId,
+      instanceId: created.id,
+      token: 'secret',
+      rememberToken: true,
+    })
+    for (let i = 0; i < 200; i++) {
+      if (flomo.job(jobId).status !== 'running') break
+      await Bun.sleep(5)
+    }
+    expect(flomo.job(jobId)).toMatchObject({ status: 'done', created: 1 })
+
+    // 停掉假 Memos：实例端口空闲后才能通过删除前置校验（probeHealth）
+    fakeServer.stop(true)
+    await Bun.sleep(100)
+
+    // 导入副作用都在磁盘上
+    expect(existsSync(join(home, 'flomo-tokens.json'))).toBe(true)
+    const ledgerBefore = JSON.parse(await readFile(join(home, 'flomo-imports.json'), 'utf8')) as {
+      instances: Record<string, unknown>
+    }
+    expect(Object.keys(ledgerBefore.instances)).toContain(created.id)
+    expect(existsSync(join(home, 'flomo-job.json'))).toBe(true)
+
+    // 删除实例 → 所有附属数据应被清掉
+    await service.removeInstance(created.id)
+
+    const tokensAfter = JSON.parse(await readFile(join(home, 'flomo-tokens.json'), 'utf8')) as Record<
+      string,
+      string
+    >
+    expect(Object.keys(tokensAfter)).not.toContain(created.id)
+    const ledgerAfter = JSON.parse(await readFile(join(home, 'flomo-imports.json'), 'utf8')) as {
+      instances: Record<string, unknown>
+    }
+    expect(Object.keys(ledgerAfter.instances)).not.toContain(created.id)
+    expect(existsSync(join(home, 'flomo-job.json'))).toBe(false)
+    expect(existsSync(join(logDir, `${created.id}.log`))).toBe(false)
+
+    fakeServer.stop(true)
   })
 
   test('setMemosExe 持久化路径并缓存版本', async () => {

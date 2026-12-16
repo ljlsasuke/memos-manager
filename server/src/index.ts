@@ -9,6 +9,7 @@ import { createService } from './service'
 const webDist = findWebDist()
 const service = await createService(webDist)
 const rpcHandler = new RPCHandler(createRpcRouter(service))
+const MAX_FLOMO_UPLOAD_BYTES = 500 * 1024 * 1024
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -59,6 +60,8 @@ const server = Bun.serve({
   port: MANAGER_PORT,
   hostname: MANAGER_HOST,
   idleTimeout: 60,
+  // Bun 默认请求体上限约 128MB，上传 flomo 导出压缩包需要放宽（略大于路由侧的 500MB 限制）
+  maxRequestBodySize: MAX_FLOMO_UPLOAD_BYTES + 10 * 1024 * 1024,
   async fetch(req) {
     const url = new URL(req.url)
     const origin = req.headers.get('origin')
@@ -71,6 +74,17 @@ const server = Bun.serve({
     try {
       if (url.pathname === '/healthz') {
         res = new Response('manager ok')
+      } else if (url.pathname === '/api/import/flomo/preview' && req.method === 'POST') {
+        const form = await req.formData()
+        const file = form.get('file')
+        if (!(file instanceof File)) {
+          res = json({ error: '请选择 flomo 导出的 ZIP 文件' }, 400)
+        } else if (file.size > MAX_FLOMO_UPLOAD_BYTES) {
+          res = json({ error: '文件过大，最多支持 500MB 的导出压缩包' }, 413)
+        } else {
+          const preview = service.flomo.createPreview(new Uint8Array(await file.arrayBuffer()), file.name)
+          res = json(preview)
+        }
       } else if (url.pathname.startsWith('/rpc')) {
         const { matched, response } = await rpcHandler.handle(req, { prefix: '/rpc', context: {} })
         res = matched ? response : json({ error: '未知接口' }, 404)

@@ -64,6 +64,8 @@ export const SystemInfoSchema = z.object({
   defaultDataDir: z.string(),
   defaultPort: z.number(),
   webDist: z.string().nullable(),
+  /** 启动实例时是否传入 --rate-limit=false（需重启实例生效） */
+  rateLimitDisabled: z.boolean(),
 })
 export type SystemInfo = z.infer<typeof SystemInfoSchema>
 
@@ -97,3 +99,75 @@ export type FreePortResult = z.infer<typeof FreePortResultSchema>
 
 export const OkResultSchema = z.object({ ok: z.literal(true) })
 export type OkResult = z.infer<typeof OkResultSchema>
+
+/** flomo 导入预览 */
+export const FlomoPreviewNoteSchema = z.object({
+  index: z.number(),
+  timestamp: z.string(),
+  preview: z.string(),
+  tags: z.array(z.string()),
+  imageCount: z.number(),
+  audioCount: z.number(),
+  hasTranscript: z.boolean(),
+})
+export type FlomoPreviewNote = z.infer<typeof FlomoPreviewNoteSchema>
+
+export const FlomoPreviewSchema = z.object({
+  sessionId: z.string(),
+  filename: z.string(),
+  summary: z.object({
+    total: z.number(),
+    skipped: z.number(),
+    withImages: z.number(),
+    withAudio: z.number(),
+    imageCount: z.number(),
+    audioCount: z.number(),
+    videoCount: z.number(),
+    missingMedia: z.number(),
+    tags: z.array(z.string()),
+    earliest: z.string().nullable(),
+    latest: z.string().nullable(),
+  }),
+  notes: z.array(FlomoPreviewNoteSchema),
+  warnings: z.array(z.string()),
+})
+export type FlomoPreview = z.infer<typeof FlomoPreviewSchema>
+
+export const FlomoJobStatusSchema = z.enum(['running', 'done', 'failed', 'cancelled'])
+export type FlomoJobStatus = z.infer<typeof FlomoJobStatusSchema>
+
+export const FlomoJobErrorSchema = z.object({
+  index: z.number(),
+  timestamp: z.string(),
+  message: z.string(),
+})
+export type FlomoJobError = z.infer<typeof FlomoJobErrorSchema>
+
+export const FlomoJobSchema = z.object({
+  id: z.string(),
+  instanceId: z.string(),
+  status: FlomoJobStatusSchema,
+  total: z.number(),
+  processed: z.number(),
+  created: z.number(),
+  skipped: z.number(),
+  failed: z.number(),
+  errors: z.array(FlomoJobErrorSchema),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+  /** 已用毫秒数（运行中实时增长，结束后固定） */
+  elapsedMs: z.number(),
+  /** 已完成的 HTTP 请求数（创建 memo + 上传附件，不含重试） */
+  requestCount: z.number(),
+  /** HTTP 重试次数 */
+  retryCount: z.number(),
+  /** 当前平均每请求耗时（ms），无数据时为 null */
+  avgRequestMs: z.number().nullable(),
+  /** 每分钟完成笔记数，无数据时为 null */
+  ratePerMinute: z.number().nullable(),
+  /** 预计剩余毫秒数，无法估算时为 null */
+  etaMs: z.number().nullable(),
+  /** 结构化日志文件路径（相对主目录）；未启用时为 null */
+  logFile: z.string().nullable(),
+})
+export type FlomoJob = z.infer<typeof FlomoJobSchema>

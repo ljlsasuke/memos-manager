@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import type {
   DirListing,
@@ -16,6 +16,7 @@ import type {
 import { HOME, MANAGER_HOST, MANAGER_PORT, MEMOS_DEFAULT_PORT, defaultDataDir } from './config'
 import { isInside, listDir } from './dirs'
 import { AppError } from './errors'
+import { FlomoImportService } from './import/flomo/service'
 import { normalizeInstance } from './instances'
 import * as manager from './manager'
 import * as plat from './platform'
@@ -26,7 +27,7 @@ export interface AppService {
   systemInfo(): Promise<SystemInfo>
   verifyExe(candidate: string): Promise<VerifyResult>
   resolvePath(raw: string): string
-  setMemosExe(exe: string, verifiedVersion?: string | null): Promise<void>
+  setMemosExe(exe: string, verifiedVersion?: string | null, rateLimitDisabled?: boolean): Promise<void>
   listDir(dir: string): DirListing
   findFreePort(from?: number): Promise<FreePortResult>
   listInstances(): Promise<InstanceView[]>
@@ -38,6 +39,7 @@ export interface AppService {
   logs(id: string, lines?: number): Promise<LogsResult>
   adoptOrphans(): Promise<void>
   autoStart(): Promise<void>
+  flomo: FlomoImportService
 }
 
 async function findFreePort(from?: number): Promise<FreePortResult> {
@@ -57,6 +59,8 @@ export interface ServiceOptions {
   verifyExe?: (candidate: string) => VerifyResult | Promise<VerifyResult>
   /** 测试用：覆盖日志目录 */
   logDir?: string
+  /** 测试用：覆盖 flomo 附属数据（token/账本/快照）目录 */
+  homeDir?: string
 }
 
 export async function createService(
@@ -66,7 +70,7 @@ export async function createService(
   const stateFile = options.stateFile
   const verifyExe = options.verifyExe ?? manager.verifyExe
   let state: ManagerState = await store.loadState(stateFile)
-  manager.configure({ memosExe: state.memosExe })
+  manager.configure({ memosExe: state.memosExe, rateLimitDisabled: state.rateLimitDisabled })
 
   const persist = () => store.saveState(state, stateFile)
 
@@ -108,13 +112,22 @@ export async function createService(
       defaultDataDir: defaultDataDir(),
       defaultPort: MEMOS_DEFAULT_PORT,
       webDist,
+      rateLimitDisabled: state.rateLimitDisabled,
     }
   }
 
-  function setMemosExe(exe: string, verifiedVersion?: string | null): Promise<void> {
+  function setMemosExe(
+    exe: string,
+    verifiedVersion?: string | null,
+    rateLimitDisabled?: boolean,
+  ): Promise<void> {
     return serialize(async () => {
-      state = { ...state, memosExe: exe }
-      manager.configure({ memosExe: exe })
+      state = {
+        ...state,
+        memosExe: exe,
+        ...(rateLimitDisabled === undefined ? {} : { rateLimitDisabled }),
+      }
+      manager.configure({ memosExe: exe, rateLimitDisabled: state.rateLimitDisabled })
       await persist()
       if (exe && verifiedVersion !== undefined) {
         versionCache.path = exe
@@ -163,14 +176,23 @@ export async function createService(
       if (deleteData) {
         const dir = manager.effective(target).dataDir
         const guard = dir.length > 6 && !/^[a-zA-Z]:[\\/]?$/.test(dir) && !isInside(HOME, dir)
-        if (!guard) throw new AppError(`拒绝删除可疑路径：${dir}`)
-        const { rm } = await import('node:fs/promises')
-        await rm(dir, { recursive: true, force: true }).catch(() => {})
+        if (!guard) throw new AppError(`拒绝清空可疑路径：${dir}`)
+        // 只清空目录内容，保留目录本身（memos 期望目录存在，下次接管无需重建）
+        const { readdir, rm } = await import('node:fs/promises')
+        const children = await readdir(dir).catch(() => [] as string[])
+        for (const child of children) {
+          await rm(join(dir, child), { recursive: true, force: true }).catch(() => {})
+        }
       }
 
       state = { ...state, instances: state.instances.filter((i) => i.id !== id) }
       await persist()
+      // 附属数据清理：这里只声明「实例已删除」该做什么，
+      // 具体删什么、怎么删（flomo token/账本/快照、实例日志）由各归属模块自行实现，
+      // 存储形式（JSON/SQLite 等）的变化不影响本层。
       manager.forget(id)
+      manager.forgetLog(id, options.logDir)
+      await flomo.onInstanceRemoved(id)
       return { ok: true }
     })
   }
@@ -205,6 +227,13 @@ export async function createService(
     }
   }
 
+  const flomo = new FlomoImportService({
+    homeDir: options.homeDir ?? HOME,
+    findInstance: (id) => state.instances.find((item) => item.id === id),
+    viewInstance: (inst) => manager.view(inst),
+    startInstance: (id) => startInstance(id),
+  })
+
   return {
     state: () => state,
     systemInfo,
@@ -229,5 +258,6 @@ export async function createService(
     logs: async (id, lines = 300) => manager.tailLog(findInstance(id).id, lines, options.logDir),
     adoptOrphans,
     autoStart,
+    flomo,
   }
 }

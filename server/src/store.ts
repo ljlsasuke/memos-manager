@@ -15,6 +15,8 @@ async function readState(file = STATE_FILE): Promise<ManagerState | null> {
     return {
       version: 2,
       memosExe: typeof raw.memosExe === 'string' ? raw.memosExe : detectMemosExe(),
+      // 旧状态文件无此字段，默认保持 Memos 原生行为（限流开启）
+      rateLimitDisabled: Boolean(raw.rateLimitDisabled),
       instances: raw.instances.map((i) => {
         const { id, name, dataDir, port, noArgs, autoStart, createdAt } = i as Partial<Instance>
         return {
@@ -62,6 +64,7 @@ export async function loadState(file = STATE_FILE): Promise<ManagerState> {
   const seeded: ManagerState = {
     version: 2,
     memosExe: detectMemosExe(),
+    rateLimitDisabled: false,
     instances: [seedDefaultInstance()],
   }
   await saveState(seeded, file)

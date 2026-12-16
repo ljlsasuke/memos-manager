@@ -1,27 +1,32 @@
 import { createMemo, createSignal, For, onSettled, Show } from 'solid-js'
 
-import type { InstanceView, SystemInfo } from '@/types'
+import type { InstanceView } from '@/types'
 
 import { instancesApi } from '@/api/instances'
-import { systemApi } from '@/api/system'
+import ConfirmDialog from '@/components/ConfirmDialog'
+import * as c from '@/components/ConfirmDialog.css'
 import Icon from '@/components/Icon'
 import InstanceCard from '@/pages/Instances/InstanceCard'
 import InstanceForm from '@/pages/Instances/InstanceForm'
 import * as s from '@/pages/Instances/Instances.css'
 import LogDrawer from '@/pages/Instances/LogDrawer'
 import { paths } from '@/router'
+import { appStore } from '@/stores/app'
+import * as f from '@/styles/form.css'
 import * as u from '@/styles/ui.css'
 
-const POLL_MS = 3000
-
 export default function Instances() {
-  const [system, setSystem] = createSignal<SystemInfo | null>(null)
-  const [instances, setInstances] = createSignal<InstanceView[]>([])
   const [busyId, setBusyId] = createSignal<string | null>(null)
   const [error, setError] = createSignal<string | null>(null)
   const [notice, setNotice] = createSignal<string | null>(null)
   const [formFor, setFormFor] = createSignal<InstanceView | 'new' | null>(null)
   const [logFor, setLogFor] = createSignal<InstanceView | null>(null)
+  const [confirmFor, setConfirmFor] = createSignal<InstanceView | null>(null)
+  const [purgeData, setPurgeData] = createSignal(false)
+
+  const system = appStore.system
+  const instances = appStore.instances
+  const loading = appStore.loading
 
   const runningCount = createMemo(() => instances().filter((i) => i.status === 'running').length)
   const needSetup = createMemo(() => {
@@ -33,6 +38,11 @@ export default function Instances() {
     if (!sys) return ''
     return sys.memosExe ? `配置的 memos.exe 不存在：${sys.memosExe}` : '还没有配置 memos.exe，实例无法启动'
   })
+  const displayError = () => error() ?? appStore.error()
+  const dismissError = () => {
+    setError(null)
+    appStore.clearError()
+  }
 
   let noticeTimer: number | undefined
   const showNotice = (text: string) => {
@@ -41,25 +51,8 @@ export default function Instances() {
     noticeTimer = window.setTimeout(() => setNotice(null), 2500)
   }
 
-  const refresh = async () => {
-    try {
-      const [sys, list] = await Promise.all([systemApi.system(), instancesApi.list()])
-      setSystem(sys)
-      setInstances(list)
-      setError(null)
-    } catch (err) {
-      setError((err as Error).message)
-    }
-  }
-
-  // 首次加载 + 轮询；返回的清理函数在组件销毁时执行
   onSettled(() => {
-    void refresh()
-    const timer = window.setInterval(() => void refresh(), POLL_MS)
-    return () => {
-      window.clearInterval(timer)
-      window.clearTimeout(noticeTimer)
-    }
+    return () => window.clearTimeout(noticeTimer)
   })
 
   const run = async (id: string, fn: () => Promise<unknown>, label: string) => {
@@ -68,7 +61,7 @@ export default function Instances() {
     try {
       await fn()
       showNotice(`${label}成功`)
-      await refresh()
+      await appStore.refresh()
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -81,12 +74,26 @@ export default function Instances() {
   const onStop = (inst: InstanceView) =>
     run(inst.id, () => instancesApi.stop(inst.id), `停止「${inst.name}」`)
 
-  const onDelete = (inst: InstanceView) => {
-    const ok = window.confirm(
-      `删除实例「${inst.name}」？\n\n只移除管理记录，数据目录 ${inst.effectiveDataDir} 不会被删除。`,
-    )
-    if (!ok) return
-    return run(inst.id, () => instancesApi.remove(inst.id), `删除「${inst.name}」`)
+  const askDelete = (inst: InstanceView) => {
+    setPurgeData(false)
+    setConfirmFor(inst)
+  }
+
+  const onConfirmDelete = async () => {
+    const inst = confirmFor()
+    if (!inst || busyId() === inst.id) return
+    setBusyId(inst.id)
+    setError(null)
+    try {
+      await instancesApi.remove(inst.id, { deleteData: purgeData() })
+      showNotice(`删除「${inst.name}」成功`)
+      await appStore.refresh()
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusyId(null)
+      setConfirmFor(null)
+    }
   }
 
   return (
@@ -116,7 +123,7 @@ export default function Instances() {
           </p>
         </div>
         <div class={u.row}>
-          <button class={u.btn.ghost} onClick={() => void refresh()}>
+          <button class={u.btn.ghost} onClick={() => void appStore.refresh()}>
             刷新
           </button>
           <button class={u.btn.primary} onClick={() => setFormFor('new')}>
@@ -134,11 +141,11 @@ export default function Instances() {
         </div>
       </Show>
 
-      <Show when={error()}>
+      <Show when={displayError()}>
         {(msg) => (
           <div class={u.bannerError} role="alert">
             {msg()}
-            <button class={u.bannerDismiss} onClick={() => setError(null)} aria-label="关闭">
+            <button class={u.bannerDismiss} onClick={dismissError} aria-label="关闭">
               <Icon name="close" size={12} />
             </button>
           </div>
@@ -156,12 +163,19 @@ export default function Instances() {
               onStop={() => void onStop(inst())}
               onLogs={() => setLogFor(inst())}
               onEdit={() => setFormFor(inst())}
-              onDelete={() => void onDelete(inst())}
+              onDelete={() => askDelete(inst())}
             />
           )}
         </For>
 
-        <Show when={instances().length === 0}>
+        <Show when={loading() && instances().length === 0}>
+          <div class={s.empty}>
+            <h3 class={s.emptyTitle}>正在加载实例…</h3>
+            <p class={s.emptyText}>正在从管理器读取实例列表，请稍候。</p>
+          </div>
+        </Show>
+
+        <Show when={!loading() && instances().length === 0}>
           <div class={s.empty}>
             <h3 class={s.emptyTitle}>还没有任何实例</h3>
             <p class={s.emptyText}>点右上角「新建实例」，选一个数据目录和一个空闲端口即可。</p>
@@ -177,7 +191,7 @@ export default function Instances() {
             onClose={() => setFormFor(null)}
             onSaved={() => {
               showNotice('已保存')
-              void refresh()
+              void appStore.refresh()
             }}
             onError={(message) => setError(message)}
           />
@@ -185,6 +199,42 @@ export default function Instances() {
       </Show>
 
       <Show when={logFor()}>{(inst) => <LogDrawer inst={inst()} onClose={() => setLogFor(null)} />}</Show>
+
+      <Show when={confirmFor()}>
+        {(inst) => (
+          <ConfirmDialog
+            title={`删除实例「${inst().name}」`}
+            confirmLabel={purgeData() ? '删除并清空数据' : '删除实例'}
+            danger
+            busy={busyId() === inst().id}
+            onConfirm={() => void onConfirmDelete()}
+            onClose={() => {
+              if (busyId() !== inst().id) setConfirmFor(null)
+            }}
+          >
+            <p class={c.message}>将移除该实例的管理记录，实例需要已停止。此操作不可恢复。</p>
+            <label class={f.checkbox}>
+              <input
+                type="checkbox"
+                class={f.checkboxInput}
+                checked={purgeData()}
+                disabled={busyId() === inst().id}
+                onChange={(e) => setPurgeData(e.currentTarget.checked)}
+              />
+              <span class={f.checkboxLabel}>
+                同时清空数据目录内容
+                <small class={f.checkboxHint}>
+                  删除 <span class={u.mono}>{inst().effectiveDataDir}</span> 里的全部文件
+                  （memos_prod.db、附件等），目录本身保留。
+                </small>
+              </span>
+            </label>
+            <Show when={purgeData()}>
+              <p class={c.warn}>⚠️ 勾选后该实例的全部笔记与附件将被永久删除，且无法找回。</p>
+            </Show>
+          </ConfirmDialog>
+        )}
+      </Show>
     </div>
   )
 }
