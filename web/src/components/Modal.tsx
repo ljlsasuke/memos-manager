@@ -19,13 +19,15 @@ interface Props {
   dismissable?: boolean
   /** 点击遮罩关闭时调用 */
   onDismiss?: () => void
+  /** 底部操作区（固定在底部，正文滚动时不动）；省略时不渲染 */
+  footer?: Element
   class?: string
   children?: Element
 }
 
 const SIZE_CLASS: Record<ModalSize, string> = m.size
 
-/** 通用弹窗容器：遮罩 + 居中面板 + 可选标题；正文与底部按钮由调用方自行组合 */
+/** 通用弹窗容器：遮罩 + 居中面板 + 可选标题 + 可滚动正文 + 可选固定底部操作区 */
 export default function Modal(props: Props) {
   return (
     <Show when={props.open}>
@@ -45,7 +47,10 @@ export default function Modal(props: Props) {
           <Show when={props.title}>
             <h3 class={m.title}>{props.title}</h3>
           </Show>
-          {props.children}
+          <div class={m.body}>{props.children}</div>
+          <Show when={props.footer}>
+            <div class={m.footer}>{props.footer}</div>
+          </Show>
         </div>
       </div>
     </Show>

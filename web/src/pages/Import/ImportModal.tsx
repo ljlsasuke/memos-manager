@@ -1,11 +1,10 @@
-import { createEffect, createMemo, createSignal, For, Show } from 'solid-js'
+import { createEffect, createSignal, For, Show } from 'solid-js'
 
 import type { FlomoJob } from '@/types'
 
 import Button from '@/components/Button'
 import Icon from '@/components/Icon'
 import Modal from '@/components/Modal'
-import * as m from '@/components/Modal.css'
 import * as c from '@/pages/Import/Import.css'
 import InstanceForm from '@/pages/Instances/InstanceForm'
 import { appStore } from '@/stores/app'
@@ -76,11 +75,57 @@ const onBackdrop = () => {
   if (phase() === 'review' || finished() || store.error() !== null) store.discard()
 }
 
+const selectedInstance = () => appStore.instances().find((i) => i.id === store.selectedId())
+
+const renderFooter = () => {
+  if (phase() === 'review') {
+    return (
+      <>
+        <button type="button" class={u.btn.ghost} disabled={store.starting()} onClick={() => store.discard()}>
+          取消
+        </button>
+        <Button
+          loading={store.starting()}
+          disabled={!store.preview() || !selectedInstance()}
+          onClick={() => void startFlomoImport()}
+        >
+          开始导入
+        </Button>
+      </>
+    )
+  }
+  if (phase() === 'progress') {
+    return (
+      <>
+        <Show when={running()}>
+          <button
+            type="button"
+            class={u.btn.ghost}
+            disabled={store.cancelling()}
+            onClick={() => void cancelFlomoImport()}
+          >
+            {store.cancelling() ? '取消中…' : '取消导入'}
+          </button>
+        </Show>
+        <Show when={finished() || store.error() !== null}>
+          <button type="button" class={u.btn.ghost} onClick={() => store.discard()}>
+            关闭
+          </button>
+        </Show>
+        <Show when={running() || (job() === null && store.isActive())}>
+          <button type="button" class={u.btn.ghost} onClick={() => store.collapse()}>
+            收起
+          </button>
+        </Show>
+      </>
+    )
+  }
+  return undefined
+}
+
 /** 导入向导弹窗：解析 → 预览确认 → 进度/结果。状态都在 flomoImport store 里，可随时收起为右侧胶囊 */
 export default function ImportModal() {
   const [showForm, setShowForm] = createSignal(false)
-
-  const selectedInstance = createMemo(() => appStore.instances().find((i) => i.id === store.selectedId()))
 
   // 预览出现后，实例列表变化时确保默认选中一个实例
   createEffect(
@@ -116,6 +161,7 @@ export default function ImportModal() {
         label="导入 flomo 数据"
         size="lg"
         onDismiss={onBackdrop}
+        footer={renderFooter()}
       >
         <Show when={store.error()}>
           {(message) => (
@@ -333,24 +379,6 @@ export default function ImportModal() {
               （v.flomoapp.com/mine/?memo_id=…）无法自动转换为 Memos 内部引用， 会以原始链接形式保留在正文中。
             </p>
           </div>
-
-          <div class={m.actions}>
-            <button
-              type="button"
-              class={u.btn.ghost}
-              disabled={store.starting()}
-              onClick={() => store.discard()}
-            >
-              取消
-            </button>
-            <Button
-              loading={store.starting()}
-              disabled={!store.preview() || !selectedInstance()}
-              onClick={() => void startFlomoImport()}
-            >
-              开始导入
-            </Button>
-          </div>
         </Show>
 
         <Show when={phase() === 'progress'}>
@@ -404,29 +432,6 @@ export default function ImportModal() {
               </div>
             )}
           </Show>
-
-          <div class={m.actions}>
-            <Show when={running()}>
-              <button
-                type="button"
-                class={u.btn.ghost}
-                disabled={store.cancelling()}
-                onClick={() => void cancelFlomoImport()}
-              >
-                {store.cancelling() ? '取消中…' : '取消导入'}
-              </button>
-            </Show>
-            <Show when={finished() || store.error() !== null}>
-              <button type="button" class={u.btn.ghost} onClick={() => store.discard()}>
-                关闭
-              </button>
-            </Show>
-            <Show when={running() || (job() === null && store.isActive())}>
-              <button type="button" class={u.btn.ghost} onClick={() => store.collapse()}>
-                收起
-              </button>
-            </Show>
-          </div>
         </Show>
       </Modal>
 

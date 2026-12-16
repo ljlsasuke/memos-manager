@@ -72,6 +72,14 @@ export const VerifyResultSchema = z.object({
 })
 export type VerifyResult = z.infer<typeof VerifyResultSchema>
 
+/** 数据目录合法性检查结果（表单选完目录后的实时检查） */
+export const DataDirCheckSchema = z.object({
+  ok: z.boolean(),
+  /** 合法时给用户的提示（可能为空），不合法时是理由 */
+  message: z.string(),
+})
+export type DataDirCheck = z.infer<typeof DataDirCheckSchema>
+
 /** 目录浏览的一层结果 */
 export const DirListingSchema = z.object({
   dir: z.string(),

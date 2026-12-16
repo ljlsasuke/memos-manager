@@ -23,6 +23,7 @@ type RpcDeps = Pick<
   | 'startInstance'
   | 'stopInstance'
   | 'logs'
+  | 'checkDataDir'
 > & {
   flomo: {
     tokenStatus(instanceId: string): Promise<{ hasToken: boolean }>
@@ -117,6 +118,9 @@ export function createRpcRouter(deps: RpcDeps) {
       start: os.instances.start.handler(guarded((input) => deps.startInstance(input.id))),
       stop: os.instances.stop.handler(guarded((input) => deps.stopInstance(input.id))),
       logs: os.instances.logs.handler(guarded((input) => deps.logs(input.id, input.lines))),
+      checkDataDir: os.instances.checkDataDir.handler(
+        guarded((input) => deps.checkDataDir(input.dataDir, input.instanceId)),
+      ),
     },
   })
 }

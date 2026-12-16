@@ -1,6 +1,7 @@
 import type { Instance } from '@memos-manager/shared'
 
 export type {
+  DataDirCheck,
   DirListing,
   FreePortResult,
   Instance,

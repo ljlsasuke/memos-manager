@@ -98,6 +98,10 @@ function makeDeps() {
       calls.push(`logs:${id}:${lines ?? ''}`)
       return { path: `/logs/${id}.log`, content: 'ok', exists: true }
     },
+    checkDataDir: async (dataDir: string, instanceId?: string | null) => {
+      calls.push(`checkDataDir:${dataDir}:${instanceId ?? ''}`)
+      return { ok: true, message: '' }
+    },
     flomo: {
       tokenStatus: async (instanceId: string) => {
         calls.push(`tokenStatus:${instanceId}`)
@@ -234,6 +238,10 @@ describe('rpc router', () => {
     expect(await client.instances.stop({ id: 'i1' })).toEqual(view)
     const logs = await client.instances.logs({ id: 'i1', lines: 20 })
     expect(logs.exists).toBe(true)
+    expect(await client.instances.checkDataDir({ dataDir: '/tmp/data', instanceId: 'i1' })).toEqual({
+      ok: true,
+      message: '',
+    })
     expect(await client.instances.remove({ id: 'i1' })).toEqual({ ok: true })
 
     expect(calls).toContain('list')
@@ -242,6 +250,7 @@ describe('rpc router', () => {
     expect(calls).toContain('start:i1')
     expect(calls).toContain('stop:i1')
     expect(calls).toContain('logs:i1:20')
+    expect(calls).toContain('checkDataDir:/tmp/data:i1')
     expect(calls).toContain('remove:i1:false')
   })
 

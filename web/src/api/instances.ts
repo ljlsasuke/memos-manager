@@ -1,4 +1,4 @@
-import type { FormValues, InstanceView } from '@/types'
+import type { DataDirCheck, FormValues, InstanceView } from '@/types'
 
 import { orpc } from '@/api/orpc'
 
@@ -15,6 +15,8 @@ export interface InstancesApi {
   logs(id: string, lines?: number): Promise<{ path: string; content: string; exists: boolean }>
   /** 从 from 开始找一个空闲端口（自动跳过所有已登记端口） */
   freePort(from: number): Promise<{ port: number }>
+  /** 检查数据目录是否可用（不落盘；编辑已有实例时传 instanceId 以校验运行/已写入数据规则） */
+  checkDataDir(dataDir: string, instanceId?: string | null): Promise<DataDirCheck>
 }
 
 /** 实现类不导出：外部只能拿到 singleton */
@@ -49,6 +51,10 @@ class InstancesApiClient implements InstancesApi {
 
   freePort(from: number): Promise<{ port: number }> {
     return orpc.port.free({ from })
+  }
+
+  checkDataDir(dataDir: string, instanceId?: string | null): Promise<DataDirCheck> {
+    return orpc.instances.checkDataDir({ dataDir, instanceId: instanceId ?? null })
   }
 }
 

@@ -2,7 +2,6 @@ import type { Element } from 'solid-js'
 
 import Button from '@/components/Button'
 import Modal from '@/components/Modal'
-import * as m from '@/components/Modal.css'
 import * as u from '@/styles/ui.css'
 
 interface Props {
@@ -21,20 +20,28 @@ interface Props {
 /** 通用确认弹窗：替代 window.confirm，支持在正文里放复选框等自定义内容 */
 export default function ConfirmDialog(props: Props) {
   return (
-    <Modal open title={props.title} size="sm" dismissable={!props.busy} onDismiss={() => props.onClose()}>
+    <Modal
+      open
+      title={props.title}
+      size="sm"
+      dismissable={!props.busy}
+      onDismiss={() => props.onClose()}
+      footer={
+        <>
+          <button type="button" class={u.btn.ghost} disabled={props.busy} onClick={() => props.onClose()}>
+            取消
+          </button>
+          <Button
+            variant={props.danger ? 'danger' : 'primary'}
+            loading={props.busy}
+            onClick={() => props.onConfirm()}
+          >
+            {props.busy ? '处理中…' : (props.confirmLabel ?? '确认')}
+          </Button>
+        </>
+      }
+    >
       {props.children}
-      <div class={m.actions}>
-        <button type="button" class={u.btn.ghost} disabled={props.busy} onClick={() => props.onClose()}>
-          取消
-        </button>
-        <Button
-          variant={props.danger ? 'danger' : 'primary'}
-          loading={props.busy}
-          onClick={() => props.onConfirm()}
-        >
-          {props.busy ? '处理中…' : (props.confirmLabel ?? '确认')}
-        </Button>
-      </div>
     </Modal>
   )
 }

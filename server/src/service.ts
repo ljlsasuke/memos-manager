@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import type {
+  DataDirCheck,
   DirListing,
   FreePortResult,
   InstanceFields,
@@ -17,7 +18,7 @@ import { HOME, MANAGER_HOST, MANAGER_PORT, MEMOS_DEFAULT_PORT, defaultDataDir } 
 import { isInside, listDir } from './dirs'
 import { AppError } from './errors'
 import { FlomoImportService } from './import/flomo/service'
-import { normalizeInstance } from './instances'
+import { checkInstanceDataDir, normalizeInstance } from './instances'
 import * as manager from './manager'
 import * as plat from './platform'
 import * as store from './store'
@@ -37,6 +38,8 @@ export interface AppService {
   startInstance(id: string): Promise<InstanceView>
   stopInstance(id: string): Promise<InstanceView>
   logs(id: string, lines?: number): Promise<LogsResult>
+  /** 不落盘，只检查数据目录是否可用（表单选完目录后实时调用） */
+  checkDataDir(dataDir: string, instanceId?: string | null): Promise<DataDirCheck>
   adoptOrphans(): Promise<void>
   autoStart(): Promise<void>
   flomo: FlomoImportService
@@ -263,6 +266,7 @@ export async function createService(
     startInstance,
     stopInstance,
     logs: async (id, lines = 300) => manager.tailLog(findInstance(id).id, lines, options.logDir),
+    checkDataDir: (dataDir, instanceId) => checkInstanceDataDir(dataDir, instanceId, state.instances),
     adoptOrphans,
     autoStart,
     flomo,

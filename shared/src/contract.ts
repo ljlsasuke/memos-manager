@@ -2,6 +2,7 @@ import { oc } from '@orpc/contract'
 import * as z from 'zod'
 
 import {
+  DataDirCheckSchema,
   DirListingSchema,
   FlomoJobSchema,
   FreePortResultSchema,
@@ -44,6 +45,10 @@ export const contract = {
     start: oc.input(IdInputSchema).output(InstanceViewSchema),
     stop: oc.input(IdInputSchema).output(InstanceViewSchema),
     logs: oc.input(z.object({ id: z.string(), lines: z.number().optional() })).output(LogsResultSchema),
+    /** 不落盘，只检查数据目录是否可用（表单选完目录后实时调用） */
+    checkDataDir: oc
+      .input(z.object({ dataDir: z.string(), instanceId: z.string().nullable().optional() }))
+      .output(DataDirCheckSchema),
   },
   flomo: {
     tokenStatus: oc.input(z.object({ instanceId: z.string() })).output(z.object({ hasToken: z.boolean() })),

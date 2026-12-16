@@ -12,7 +12,7 @@ export const dialog = style({
   gap: '14px',
   boxShadow: vars.shadow.dialog,
   maxHeight: '90vh',
-  overflow: 'auto',
+  overflow: 'hidden',
 })
 
 export const size = {
@@ -28,8 +28,19 @@ export const title = style({
   color: vars.color.text,
 })
 
+/** 弹窗正文区：内容过长时只滚动这里，标题与底部操作区保持固定 */
+export const body = style({
+  flex: '1 1 auto',
+  minHeight: 0,
+  overflow: 'auto',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '14px',
+})
+
 /** 弹窗底部操作区：右对齐的一排按钮 */
-export const actions = style({
+export const footer = style({
+  flexShrink: 0,
   display: 'flex',
   justifyContent: 'flex-end',
   alignItems: 'center',

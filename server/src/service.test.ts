@@ -75,6 +75,90 @@ describe('service', () => {
     expect(service.state().instances).toHaveLength(1)
   })
 
+  test('数据目录写入数据后不允许修改，空目录可以修改', async () => {
+    const service = await makeService()
+    const oldDir = join(dir, 'data-immutable')
+    const { port } = await service.findFreePort(23_000)
+    const created = await service.createInstance({ name: '锁目录', port, dataDir: oldDir })
+    // 新建时目录不存在也会自动创建
+    expect(existsSync(oldDir)).toBe(true)
+
+    // 目录还没有数据：允许换目录，新目录不存在也会自动创建
+    const newDir = join(dir, 'data-moved')
+    const moved = await service.updateInstance(created.id, { dataDir: newDir })
+    expect(moved.dataDir).toBe(newDir)
+    expect(existsSync(newDir)).toBe(true)
+
+    // 目录里写入数据后：拒绝修改并保留原目录
+    await writeFile(join(newDir, 'memos_prod.db'), 'sqlite')
+    await expect(
+      service.updateInstance(created.id, { dataDir: join(dir, 'data-other') }),
+    ).rejects.toMatchObject({ status: 400 })
+    const after = service.state().instances.find((i) => i.id === created.id)
+    expect(after?.dataDir).toBe(newDir)
+    expect(existsSync(join(dir, 'data-other'))).toBe(false)
+  })
+
+  test('非空目录缺少 memos_prod.db 时拒绝作为数据目录，已有 memos 数据目录允许接管', async () => {
+    const service = await makeService()
+    const { port } = await service.findFreePort(23_100)
+
+    const foreign = join(dir, 'flomo-export')
+    await mkdir(foreign, { recursive: true })
+    await writeFile(join(foreign, 'notes.zip'), 'zip')
+    await expect(service.createInstance({ name: '混用', port, dataDir: foreign })).rejects.toMatchObject({
+      status: 400,
+    })
+
+    const existing = join(dir, 'existing-memos')
+    await mkdir(existing, { recursive: true })
+    await writeFile(join(existing, 'memos_prod.db'), 'sqlite')
+    const created = await service.createInstance({
+      name: '接管',
+      port,
+      dataDir: existing,
+    })
+    expect(created.dataDir).toBe(existing)
+  })
+
+  test('checkDataDir 只检查不写入，返回可用提示或拒绝理由', async () => {
+    const service = await makeService()
+
+    // 不存在的目录：提示保存时会创建，且不会真的创建
+    const freshDir = join(dir, 'check-fresh')
+    expect(await service.checkDataDir(freshDir)).toEqual({
+      ok: true,
+      message: '目录不存在，保存时会自动创建',
+    })
+    expect(existsSync(freshDir)).toBe(false)
+
+    // 空目录
+    const emptyDir = join(dir, 'check-empty')
+    await mkdir(emptyDir, { recursive: true })
+    expect((await service.checkDataDir(emptyDir)).ok).toBe(true)
+
+    // 非空且无 memos_prod.db
+    const foreign = join(dir, 'check-foreign')
+    await mkdir(foreign, { recursive: true })
+    await writeFile(join(foreign, 'notes.zip'), 'zip')
+    expect(await service.checkDataDir(foreign)).toMatchObject({ ok: false })
+
+    // 已有 memos 数据目录
+    const memosDir = join(dir, 'check-memos')
+    await mkdir(memosDir, { recursive: true })
+    await writeFile(join(memosDir, 'memos_prod.db'), 'sqlite')
+    expect((await service.checkDataDir(memosDir)).ok).toBe(true)
+
+    // 与其它实例目录冲突
+    const { port } = await service.findFreePort(23_200)
+    const created = await service.createInstance({ name: '已有', port, dataDir: memosDir })
+    expect(await service.checkDataDir(memosDir)).toMatchObject({ ok: false })
+    // 编辑自身且未改目录：合法、无提示
+    expect(await service.checkDataDir(memosDir, created.id)).toEqual({ ok: true, message: '' })
+    // 已写入数据的实例改到其它目录：拒绝
+    expect(await service.checkDataDir(emptyDir, created.id)).toMatchObject({ ok: false })
+  })
+
   test('findFreePort 跳过已登记端口（即使实例未在运行）', async () => {
     const service = await makeService()
     const { port: first } = await service.findFreePort(22_000)

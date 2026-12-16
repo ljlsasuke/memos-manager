@@ -1,6 +1,6 @@
-import { createSignal, Show, untrack } from 'solid-js'
+import { createEffect, createSignal, createUniqueId, Show, untrack } from 'solid-js'
 
-import type { FormValues, InstanceView, SystemInfo } from '@/types'
+import type { DataDirCheck, FormValues, InstanceView, SystemInfo } from '@/types'
 
 import { instancesApi } from '@/api/instances'
 import Button from '@/components/Button'
@@ -35,6 +35,45 @@ export default function InstanceForm(props: Props) {
   const [saving, setSaving] = createSignal(false)
   const [browsing, setBrowsing] = createSignal(false)
   const [browseDir, setBrowseDir] = createSignal('')
+  const [dirCheck, setDirCheck] = createSignal<DataDirCheck | null>(null)
+  const [checkingDir, setCheckingDir] = createSignal(false)
+  const formId = createUniqueId()
+  const initialDataDir = untrack(() => props.initial?.dataDir ?? '')
+
+  // 数据目录变化后（输入或选择目录）实时向后端查询合法性并给出提示
+  createEffect(
+    () => ({ dir: values().dataDir.trim(), id: props.initial?.id ?? null }),
+    ({ dir, id }) => {
+      if (!dir || (id && dir === initialDataDir)) {
+        setDirCheck(null)
+        setCheckingDir(false)
+        return
+      }
+      setCheckingDir(true)
+      let cancelled = false
+      const timer = window.setTimeout(() => {
+        void instancesApi
+          .checkDataDir(dir, id)
+          .then((res) => {
+            if (!cancelled) {
+              setDirCheck(res)
+              setCheckingDir(false)
+            }
+            return undefined
+          })
+          .catch((err: Error) => {
+            if (!cancelled) {
+              setDirCheck({ ok: false, message: err.message })
+              setCheckingDir(false)
+            }
+          })
+      }, 250)
+      return () => {
+        cancelled = true
+        window.clearTimeout(timer)
+      }
+    },
+  )
 
   // 新建实例：打开表单时即请求一次空闲端口推荐（后端会排除已登记端口）。
   // 编辑实例不请求，保持用户已配置的端口。
@@ -86,8 +125,24 @@ export default function InstanceForm(props: Props) {
       title={props.initial ? `编辑「${props.initial.name}」` : '新建实例'}
       size="md"
       onDismiss={() => props.onClose()}
+      footer={
+        <>
+          <button type="button" class={u.btn.ghost} onClick={() => props.onClose()}>
+            取消
+          </button>
+          <Button
+            type="submit"
+            form={formId}
+            loading={saving()}
+            disabled={!values().dataDir.trim() || dirCheck()?.ok === false}
+          >
+            保存
+          </Button>
+        </>
+      }
     >
       <form
+        id={formId}
         class={m.stack}
         onSubmit={(e) => {
           e.preventDefault()
@@ -141,8 +196,16 @@ export default function InstanceForm(props: Props) {
               {browsing() ? '收起' : '浏览'}
             </button>
           </div>
+          <Show when={checkingDir()}>
+            <small class={f.fieldHint}>正在检查数据目录…</small>
+          </Show>
+          <Show when={!checkingDir() && dirCheck()?.message}>
+            <small class={dirCheck()!.ok ? s.verifyOk : s.verifyBad}>{dirCheck()!.message}</small>
+          </Show>
           <small class={f.fieldHint}>
-            每个实例必须独立目录；目录里已有 memos_prod.db 时会自动接管那份数据
+            每个实例必须独立目录；目录不存在时会在保存时自动创建；已有 memos_prod.db
+            的目录会接管其数据，非空且没有 memos_prod.db
+            的目录不会被接受；目录写入数据后将不能再修改，如需更换请新建实例
           </small>
         </label>
 
@@ -175,15 +238,6 @@ export default function InstanceForm(props: Props) {
             <small class={f.checkboxHint}>只是本管理器重启时自动启动，不等同于开机自启</small>
           </span>
         </label>
-
-        <div class={m.actions}>
-          <button type="button" class={u.btn.ghost} onClick={() => props.onClose()}>
-            取消
-          </button>
-          <Button type="submit" loading={saving()}>
-            保存
-          </Button>
-        </div>
       </form>
     </Modal>
   )
