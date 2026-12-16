@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onSettled, Show } from 'solid-js'
+import { createMemo, createSignal, For, Show } from 'solid-js'
 
 import type { InstanceView } from '@/types'
 
@@ -12,13 +12,12 @@ import * as s from '@/pages/Instances/Instances.css'
 import LogDrawer from '@/pages/Instances/LogDrawer'
 import { paths } from '@/router'
 import { appStore } from '@/stores/app'
+import { toast } from '@/stores/toast'
 import * as f from '@/styles/form.css'
 import * as u from '@/styles/ui.css'
 
 export default function Instances() {
   const [busyId, setBusyId] = createSignal<string | null>(null)
-  const [error, setError] = createSignal<string | null>(null)
-  const [notice, setNotice] = createSignal<string | null>(null)
   const [formFor, setFormFor] = createSignal<InstanceView | 'new' | null>(null)
   const [logFor, setLogFor] = createSignal<InstanceView | null>(null)
   const [confirmFor, setConfirmFor] = createSignal<InstanceView | null>(null)
@@ -38,32 +37,15 @@ export default function Instances() {
     if (!sys) return ''
     return sys.memosExe ? `配置的 memos.exe 不存在：${sys.memosExe}` : '还没有配置 memos.exe，实例无法启动'
   })
-  const displayError = () => error() ?? appStore.error()
-  const dismissError = () => {
-    setError(null)
-    appStore.clearError()
-  }
-
-  let noticeTimer: number | undefined
-  const showNotice = (text: string) => {
-    setNotice(text)
-    window.clearTimeout(noticeTimer)
-    noticeTimer = window.setTimeout(() => setNotice(null), 2500)
-  }
-
-  onSettled(() => {
-    return () => window.clearTimeout(noticeTimer)
-  })
 
   const run = async (id: string, fn: () => Promise<unknown>, label: string) => {
     setBusyId(id)
-    setError(null)
     try {
       await fn()
-      showNotice(`${label}成功`)
+      toast.success(`${label}成功`)
       await appStore.refresh()
     } catch (err) {
-      setError((err as Error).message)
+      toast.error((err as Error).message)
     } finally {
       setBusyId(null)
     }
@@ -83,13 +65,12 @@ export default function Instances() {
     const inst = confirmFor()
     if (!inst || busyId() === inst.id) return
     setBusyId(inst.id)
-    setError(null)
     try {
       await instancesApi.remove(inst.id, { deleteData: purgeData() })
-      showNotice(`删除「${inst.name}」成功`)
+      toast.success(`删除「${inst.name}」成功`)
       await appStore.refresh()
     } catch (err) {
-      setError((err as Error).message)
+      toast.error((err as Error).message)
     } finally {
       setBusyId(null)
       setConfirmFor(null)
@@ -141,17 +122,16 @@ export default function Instances() {
         </div>
       </Show>
 
-      <Show when={displayError()}>
+      <Show when={appStore.error()}>
         {(msg) => (
           <div class={u.bannerError} role="alert">
             {msg()}
-            <button class={u.bannerDismiss} onClick={dismissError} aria-label="关闭">
+            <button class={u.bannerDismiss} onClick={() => appStore.clearError()} aria-label="关闭">
               <Icon name="close" size={12} />
             </button>
           </div>
         )}
       </Show>
-      <Show when={notice()}>{(msg) => <div class={u.bannerOk}>{msg()}</div>}</Show>
 
       <main class={s.grid}>
         <For each={instances()} keyed={(i) => i.id}>
@@ -190,10 +170,10 @@ export default function Instances() {
             system={system()}
             onClose={() => setFormFor(null)}
             onSaved={() => {
-              showNotice('已保存')
+              toast.success('已保存')
               void appStore.refresh()
             }}
-            onError={(message) => setError(message)}
+            onError={(message) => toast.error(message)}
           />
         )}
       </Show>

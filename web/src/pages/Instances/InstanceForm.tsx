@@ -3,6 +3,7 @@ import { createSignal, Show, untrack } from 'solid-js'
 import type { FormValues, InstanceView, SystemInfo } from '@/types'
 
 import { instancesApi } from '@/api/instances'
+import Button from '@/components/Button'
 import DirPicker from '@/components/DirPicker'
 import { dirOf } from '@/lib/paths'
 import * as f from '@/styles/form.css'
@@ -209,9 +210,9 @@ export default function InstanceForm(props: Props) {
           <button type="button" class={u.btn.ghost} onClick={() => props.onClose()}>
             取消
           </button>
-          <button type="submit" class={u.btn.primary} disabled={saving()}>
-            {saving() ? '保存中…' : '保存'}
-          </button>
+          <Button type="submit" loading={saving()}>
+            保存
+          </Button>
         </div>
       </form>
     </div>

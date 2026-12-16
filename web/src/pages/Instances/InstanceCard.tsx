@@ -2,6 +2,7 @@ import { createMemo, Show } from 'solid-js'
 
 import type { InstanceView } from '@/types'
 
+import Button from '@/components/Button'
 import * as c from '@/pages/Instances/InstanceCard.css'
 import * as u from '@/styles/ui.css'
 
@@ -27,6 +28,8 @@ export default function InstanceCard(props: Props) {
   const running = createMemo(() => props.inst.status === 'running')
   const pending = createMemo(() => props.inst.status === 'starting' || props.inst.status === 'stopping')
   const disabled = createMemo(() => props.busy || pending())
+  /** 等待中 = 本组件正在发请求（busy），或后端正处于 starting/stopping 过渡态 */
+  const waiting = createMemo(() => props.busy || pending())
 
   return (
     <article class={[c.card, { [c.cardRunning]: running() }]}>
@@ -97,14 +100,19 @@ export default function InstanceCard(props: Props) {
         <Show
           when={running()}
           fallback={
-            <button class={u.btn.primary} disabled={disabled()} onClick={() => props.onStart()}>
-              {pending() ? LABEL[props.inst.status] : '启动'}
-            </button>
+            <Button loading={waiting()} disabled={disabled() && !waiting()} onClick={() => props.onStart()}>
+              启动
+            </Button>
           }
         >
-          <button class={u.btn.danger} disabled={disabled()} onClick={() => props.onStop()}>
+          <Button
+            variant="danger"
+            loading={waiting()}
+            disabled={disabled() && !waiting()}
+            onClick={() => props.onStop()}
+          >
             停止
-          </button>
+          </Button>
         </Show>
 
         <a
@@ -116,15 +124,15 @@ export default function InstanceCard(props: Props) {
         >
           打开
         </a>
-        <button class={u.btn.ghost} disabled={props.busy} onClick={() => props.onLogs()}>
+        <Button variant="ghost" disabled={props.busy} onClick={() => props.onLogs()}>
           日志
-        </button>
-        <button class={u.btn.ghost} disabled={props.busy} onClick={() => props.onEdit()}>
+        </Button>
+        <Button variant="ghost" disabled={props.busy} onClick={() => props.onEdit()}>
           编辑
-        </button>
-        <button class={u.btn.subtle} disabled={disabled() || running()} onClick={() => props.onDelete()}>
+        </Button>
+        <Button variant="subtle" disabled={disabled() || running()} onClick={() => props.onDelete()}>
           删除
-        </button>
+        </Button>
       </footer>
     </article>
   )

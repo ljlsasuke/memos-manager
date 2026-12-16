@@ -3,11 +3,12 @@ import { createSignal, onSettled, Show } from 'solid-js'
 import type { SystemInfo } from '@/types'
 
 import { systemApi } from '@/api/system'
+import Button from '@/components/Button'
 import DirPicker from '@/components/DirPicker'
-import Icon from '@/components/Icon'
 import { dirOf } from '@/lib/paths'
 import * as c from '@/pages/Settings/Settings.css'
 import { paths } from '@/router'
+import { toast } from '@/stores/toast'
 import * as f from '@/styles/form.css'
 import * as p from '@/styles/placeholder.css'
 import * as s from '@/styles/settings.css'
@@ -23,8 +24,6 @@ export default function SettingsPage() {
   const [check, setCheck] = createSignal<{ ok: boolean; text: string } | null>(null)
   const [loading, setLoading] = createSignal(true)
   const [saving, setSaving] = createSignal(false)
-  const [error, setError] = createSignal<string | null>(null)
-  const [notice, setNotice] = createSignal<string | null>(null)
 
   const applySystem = (sys: SystemInfo) => {
     setSystem(sys)
@@ -38,9 +37,8 @@ export default function SettingsPage() {
     setLoading(true)
     try {
       applySystem(await systemApi.system())
-      setError(null)
     } catch (err) {
-      setError((err as Error).message)
+      toast.error((err as Error).message)
     } finally {
       setLoading(false)
     }
@@ -52,7 +50,6 @@ export default function SettingsPage() {
 
   const verify = async () => {
     setCheck(null)
-    setError(null)
     try {
       const r = await systemApi.verifyExe(path())
       setCheck(
@@ -67,21 +64,14 @@ export default function SettingsPage() {
 
   const save = async () => {
     setSaving(true)
-    setError(null)
-    setNotice(null)
     try {
       const sys = await systemApi.updateConfig(path(), { rateLimitDisabled: rateLimitDisabled() })
+      const rebootHint = rateLimitChanged() && sys.rateLimitDisabled !== rateLimitDisabled()
       applySystem(sys)
       setCheck(null)
-      setNotice(
-        rateLimitChanged() && sys.rateLimitDisabled !== rateLimitDisabled()
-          ? '设置已保存'
-          : rateLimitChanged()
-            ? '设置已保存。限流开关已变更，重启实例后生效'
-            : '设置已保存',
-      )
+      toast.success(rebootHint ? '设置已保存。限流开关已变更，重启实例后生效' : '设置已保存')
     } catch (err) {
-      setError((err as Error).message)
+      toast.error((err as Error).message)
     } finally {
       setSaving(false)
     }
@@ -107,7 +97,6 @@ export default function SettingsPage() {
                 onInput={(e) => {
                   setPath(e.currentTarget.value)
                   setCheck(null)
-                  setNotice(null)
                 }}
                 placeholder="例如 D:\tools\memos\memos.exe"
               />
@@ -135,9 +124,8 @@ export default function SettingsPage() {
               onPick={(picked) => {
                 setPath(picked)
                 setCheck(null)
-                setNotice(null)
               }}
-              onError={(message) => setError(message)}
+              onError={(message) => toast.error(message)}
             />
           </Show>
 
@@ -168,24 +156,12 @@ export default function SettingsPage() {
             <a href={paths()} class={[u.btn.ghost, u.linkBtn]}>
               返回实例管理
             </a>
-            <button type="button" class={u.btn.primary} disabled={saving()} onClick={() => void save()}>
-              {saving() ? '保存中…' : '保存'}
-            </button>
+            <Button loading={saving()} onClick={() => void save()}>
+              保存
+            </Button>
           </div>
         </section>
       </Show>
-
-      <Show when={error()}>
-        {(message) => (
-          <div class={u.bannerError}>
-            {message()}
-            <button type="button" class={u.bannerDismiss} onClick={() => setError(null)} aria-label="关闭">
-              <Icon name="close" size={12} />
-            </button>
-          </div>
-        )}
-      </Show>
-      <Show when={notice()}>{(message) => <div class={u.bannerOk}>{message()}</div>}</Show>
 
       <Show when={system()}>
         {(sys) => (

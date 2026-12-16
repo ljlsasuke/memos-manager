@@ -2,6 +2,7 @@ import type { JSX } from '@solidjs/web'
 
 import { onCleanup, onSettled } from 'solid-js'
 
+import Toaster from '@/components/Toaster'
 import { paths } from '@/router'
 import { startAppStore, stopAppStore } from '@/stores/app'
 import { initFlomoStore } from '@/stores/flomoImport'
@@ -39,6 +40,7 @@ export default function App(props: Props) {
         </nav>
       </header>
       <main class={l.main}>{props.children}</main>
+      <Toaster />
     </div>
   )
 }

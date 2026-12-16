@@ -1,5 +1,6 @@
 import type { Element } from 'solid-js'
 
+import Button from '@/components/Button'
 import * as c from '@/components/ConfirmDialog.css'
 import * as u from '@/styles/ui.css'
 
@@ -33,14 +34,13 @@ export default function ConfirmDialog(props: Props) {
           <button type="button" class={u.btn.ghost} disabled={props.busy} onClick={() => props.onClose()}>
             取消
           </button>
-          <button
-            type="button"
-            class={props.danger ? u.btn.danger : u.btn.primary}
-            disabled={props.busy}
+          <Button
+            variant={props.danger ? 'danger' : 'primary'}
+            loading={props.busy}
             onClick={() => props.onConfirm()}
           >
             {props.busy ? '处理中…' : (props.confirmLabel ?? '确认')}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

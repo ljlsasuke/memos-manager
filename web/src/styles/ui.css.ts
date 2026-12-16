@@ -6,6 +6,11 @@ const pulse = keyframes({
   '50%': { opacity: 0.35 },
 })
 
+const toastIn = keyframes({
+  from: { opacity: 0, transform: 'translateY(12px)' },
+  to: { opacity: 1, transform: 'translateY(0)' },
+})
+
 /* ---------- 基础排版 ---------- */
 
 export const mono = style({
@@ -104,6 +109,7 @@ const btnBase = style({
   cursor: 'pointer',
   display: 'inline-flex',
   alignItems: 'center',
+  gap: '6px',
   whiteSpace: 'nowrap',
   flexShrink: 0,
   transition: 'background 0.15s, border-color 0.15s, box-shadow 0.15s, opacity 0.15s',
@@ -115,9 +121,24 @@ const btnBase = style({
     '&:disabled, &[aria-disabled="true"]': {
       opacity: 0.45,
       cursor: 'not-allowed',
-      pointerEvents: 'none',
     },
   },
+})
+
+/* 等待中的按钮：内联 spinner（配合禁用态，传递「正在处理」而非「不可用」） */
+const spin = keyframes({
+  to: { transform: 'rotate(360deg)' },
+})
+
+export const spinner = style({
+  width: '11px',
+  height: '11px',
+  flexShrink: 0,
+  borderRadius: '50%',
+  border: '1.5px solid currentColor',
+  borderTopColor: 'transparent',
+  opacity: 0.85,
+  animation: `${spin} 0.6s linear infinite`,
 })
 
 export const btn = {
@@ -239,6 +260,89 @@ const bannerBase = style({
   alignItems: 'center',
   justifyContent: 'space-between',
   gap: '12px',
+})
+
+/* ---------- 全局通知（Toast）：右下角，新消息从底部往上顶 ---------- */
+
+export const toastStack = style({
+  position: 'fixed',
+  bottom: '20px',
+  right: '20px',
+  zIndex: 1000,
+  display: 'flex',
+  flexDirection: 'column-reverse',
+  gap: '10px',
+  width: 'min(384px, calc(100vw - 40px))',
+  pointerEvents: 'none',
+})
+
+const toastBase = style({
+  display: 'flex',
+  gap: '10px',
+  padding: '14px 16px',
+  backgroundColor: vars.color.bgSoft,
+  border: `1px solid ${vars.color.line}`,
+  borderRadius: '10px',
+  boxShadow: vars.shadow.dialog,
+  pointerEvents: 'auto',
+  animation: `${toastIn} 0.2s ease-out`,
+})
+
+export const toastSuccess = style([toastBase, {}])
+
+export const toastError = style([toastBase, {}])
+
+/** 状态图标：SVG 描边式，彩色、无底色（Fluent 风格） */
+export const toastIcon = style({
+  flexShrink: 0,
+  width: '16px',
+  height: '16px',
+  marginTop: '2px',
+})
+
+export const toastIconSuccess = style([toastIcon, { color: '#0f7b55' }])
+
+export const toastIconError = style([toastIcon, { color: '#c43131' }])
+
+export const toastBody = style({
+  flex: 1,
+  minWidth: 0,
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '2px',
+})
+
+/** 标题：加粗，最多两行溢出省略 */
+export const toastMessage = style({
+  fontSize: '13px',
+  fontWeight: 600,
+  color: vars.color.text,
+  lineHeight: 1.45,
+  wordBreak: 'break-word',
+})
+
+/** 正文：常规字重，弱化色；当前接口预留，暂无调用方 */
+export const toastDetail = style({
+  fontSize: '12.5px',
+  color: vars.color.muted,
+  lineHeight: 1.5,
+  wordBreak: 'break-word',
+})
+
+export const toastDismiss = style({
+  flexShrink: 0,
+  background: 'none',
+  border: 'none',
+  color: vars.color.muted,
+  font: 'inherit',
+  fontSize: '13px',
+  lineHeight: 1,
+  cursor: 'pointer',
+  opacity: 0.7,
+  padding: '2px',
+  selectors: {
+    '&:hover': { opacity: 1, color: vars.color.text },
+  },
 })
 
 export const bannerDismiss = style({

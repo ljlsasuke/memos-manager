@@ -4,6 +4,7 @@ import type { FlomoJob, FlomoPreview } from '@/types'
 
 import { flomoApi } from '@/api/flomo'
 import { appStore } from '@/stores/app'
+import { toast } from '@/stores/toast'
 
 const JOB_POLL_MS = 500
 
@@ -124,7 +125,7 @@ export async function uploadFlomoFile(file: File): Promise<void> {
   try {
     setPreview(await flomoApi.uploadPreview(file))
   } catch (err) {
-    setError((err as Error).message)
+    toast.error((err as Error).message)
   } finally {
     setUploading(false)
   }
@@ -136,7 +137,7 @@ export async function startFlomoImport(): Promise<void> {
   if (!currentPreview || !inst) return
   const rawToken = token().trim()
   if (!rawToken && !hasToken()) {
-    setError('请先填写 Memos Access Token')
+    toast.error('请先填写 Memos Access Token')
     return
   }
   setError(null)
@@ -154,7 +155,7 @@ export async function startFlomoImport(): Promise<void> {
     if (rawToken && rememberToken()) setHasToken(true)
     await pollJob(jobId)
   } catch (err) {
-    setError((err as Error).message)
+    toast.error((err as Error).message)
   } finally {
     setStarting(false)
   }
@@ -166,6 +167,6 @@ export async function cancelFlomoImport(): Promise<void> {
   try {
     await flomoApi.cancelJob(current.id)
   } catch (err) {
-    setError((err as Error).message)
+    toast.error((err as Error).message)
   }
 }

@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, Show } from 'solid-js'
 
 import type { FlomoJob } from '@/types'
 
+import Button from '@/components/Button'
 import Icon from '@/components/Icon'
 import * as c from '@/pages/Import/Import.css'
 import InstanceForm from '@/pages/Instances/InstanceForm'
@@ -13,6 +14,7 @@ import {
   startFlomoImport,
   uploadFlomoFile,
 } from '@/stores/flomoImport'
+import { toast } from '@/stores/toast'
 import * as p from '@/styles/placeholder.css'
 import * as s from '@/styles/settings.css'
 import * as u from '@/styles/ui.css'
@@ -76,7 +78,7 @@ export default function ImportPage() {
         if (newest) selectFlomoInstance(newest.id)
         return undefined
       })
-      .catch((err: Error) => store.reportError(err.message))
+      .catch((err: Error) => toast.error(err.message))
   }
 
   return (
@@ -317,14 +319,13 @@ export default function ImportPage() {
           </p>
 
           <div class={c.actions}>
-            <button
-              type="button"
-              class={u.btn.primary}
-              disabled={store.starting() || !store.preview() || !selectedInstance()}
+            <Button
+              loading={store.starting()}
+              disabled={!store.preview() || !selectedInstance()}
               onClick={() => void startFlomoImport()}
             >
-              {store.starting() ? '导入中…' : '开始导入'}
-            </button>
+              开始导入
+            </Button>
           </div>
         </section>
       </Show>
@@ -395,7 +396,7 @@ export default function ImportPage() {
           system={appStore.system()}
           onClose={() => setShowForm(false)}
           onSaved={onSavedNewInstance}
-          onError={(message) => store.reportError(message)}
+          onError={(message) => toast.error(message)}
         />
       </Show>
     </div>
