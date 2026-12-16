@@ -92,8 +92,8 @@ describe('store', () => {
     expect(inst?.autoStart).toBe(false)
     expect(inst?.dataDir.length).toBeGreaterThan(0)
     expect(typeof inst?.createdAt).toBe('string')
-    // 旧状态文件无此字段：默认保持 Memos 原生行为（限流开启）
-    expect(state.rateLimitDisabled).toBe(false)
+    // 旧状态文件无此字段：默认关闭限流（按用户偏好）
+    expect(state.rateLimitDisabled).toBe(true)
   })
 
   test('rateLimitDisabled 持久化并能读回', async () => {

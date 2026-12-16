@@ -337,7 +337,10 @@ export default function ImportPage() {
             {(j) => (
               <>
                 <div class={c.jobStats}>
-                  <span>状态：{STATUS_TEXT[j().status]}</span>
+                  <span>
+                    状态：
+                    {store.cancelling() && j().status === 'running' ? '取消中…' : STATUS_TEXT[j().status]}
+                  </span>
                   <span>
                     进度：{j().processed} / {j().total}（{percentOf(j())}%）
                   </span>
@@ -367,8 +370,13 @@ export default function ImportPage() {
                 </div>
                 <div class={c.actions}>
                   <Show when={j().status === 'running'}>
-                    <button type="button" class={u.btn.ghost} onClick={() => void cancelFlomoImport()}>
-                      取消导入
+                    <button
+                      type="button"
+                      class={u.btn.ghost}
+                      disabled={store.cancelling()}
+                      onClick={() => void cancelFlomoImport()}
+                    >
+                      {store.cancelling() ? '取消中…' : '取消导入'}
                     </button>
                   </Show>
                 </div>

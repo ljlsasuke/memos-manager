@@ -1,4 +1,4 @@
-import { createSignal } from 'solid-js'
+import { createStore, createSignal, reconcile } from 'solid-js'
 
 import type { InstanceView, SystemInfo } from '@/types'
 
@@ -8,7 +8,9 @@ import { systemApi } from '@/api/system'
 const POLL_MS = 3000
 
 const [system, setSystem] = createSignal<SystemInfo | null>(null)
-const [instances, setInstances] = createSignal<InstanceView[]>([])
+/** 实例列表用 store + 按 id reconcile：轮询合并时未变的行保持节点引用，避免下游 <For> 全量重建（曾导致导入页下拉框选中态丢失） */
+const [instanceList, setInstanceList] = createStore<InstanceView[]>([])
+const instances = () => instanceList
 /** 首次加载中（后端数据还没回来），页面据此显示加载态而不是空列表 */
 const [loading, setLoading] = createSignal(true)
 const [error, setError] = createSignal<string | null>(null)
@@ -21,7 +23,10 @@ async function doRefresh(): Promise<void> {
   try {
     const [sys, list] = await Promise.all([systemApi.system(), instancesApi.list()])
     setSystem(sys)
-    setInstances(list)
+    // 按 id 就地合并：内容没变的实例保持同一节点，真正变化的字段细粒度更新
+    setInstanceList((s) => {
+      reconcile(list, 'id')(s)
+    })
     setError(null)
   } catch (err) {
     setError((err as Error).message)

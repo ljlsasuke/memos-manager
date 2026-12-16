@@ -109,6 +109,8 @@ export async function importFlomoToMemos(
     }
 
     for (const media of note.media) {
+      // 附件上传也可能耗时较长（大文件/限流重试），取消检查不能只在笔记间做
+      if (options.shouldCancel?.()) break
       const attachment: ImportedAttachment = {
         kind: media.kind,
         filename: media.entry ? basename(media.entry) : media.reference,

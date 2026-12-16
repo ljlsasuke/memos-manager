@@ -1,4 +1,4 @@
-import { createSignal } from 'solid-js'
+import { createEffect, createSignal } from 'solid-js'
 
 import type { FlomoJob, FlomoPreview } from '@/types'
 
@@ -17,6 +17,8 @@ const [rememberToken, setRememberToken] = createSignal(true)
 const [skipDuplicates, setSkipDuplicates] = createSignal(true)
 const [timezoneOffset, setTimezoneOffset] = createSignal(-new Date().getTimezoneOffset())
 const [starting, setStarting] = createSignal(false)
+/** 已发出取消请求、等后端确认的过渡态：按钮禁用 + 状态列显示「取消中」 */
+const [cancelling, setCancelling] = createSignal(false)
 const [job, setJob] = createSignal<FlomoJob | null>(null)
 const [error, setError] = createSignal<string | null>(null)
 
@@ -103,6 +105,7 @@ export const flomoImportStore = {
   skipDuplicates,
   timezoneOffset,
   starting,
+  cancelling,
   job,
   error,
   setToken,
@@ -164,9 +167,21 @@ export async function startFlomoImport(): Promise<void> {
 export async function cancelFlomoImport(): Promise<void> {
   const current = job()
   if (!current || current.status !== 'running') return
+  setCancelling(true)
   try {
     await flomoApi.cancelJob(current.id)
+    toast.success('已请求取消，正在停止当前笔记…')
+    // cancelling 保持 true，等 job 状态离开 running（见下方 effect）再复位
   } catch (err) {
     toast.error((err as Error).message)
+    setCancelling(false)
   }
 }
+
+// 任务结束（含被取消）后复位取消中状态，避免按钮永久禁用
+createEffect(
+  () => job()?.status,
+  (status) => {
+    if (status !== 'running') setCancelling(false)
+  },
+)
