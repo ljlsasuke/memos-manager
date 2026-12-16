@@ -2,27 +2,6 @@ import { style } from '@vanilla-extract/css'
 
 import { vars } from '@/styles/theme.css'
 
-export const dialog = style({
-  width: 'min(560px, 100%)',
-  backgroundColor: vars.color.bgSoft,
-  border: `1px solid ${vars.color.line}`,
-  borderRadius: vars.radius.dialog,
-  padding: '20px',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '14px',
-  boxShadow: vars.shadow.dialog,
-  maxHeight: '90vh',
-  overflow: 'auto',
-})
-
-export const dialogTitle = style({
-  margin: 0,
-  fontSize: '16px',
-  fontWeight: 600,
-  color: vars.color.text,
-})
-
 export const field = style({
   display: 'flex',
   flexDirection: 'column',
@@ -91,10 +70,3 @@ export const checkboxInline = style([
     userSelect: 'none',
   },
 ])
-
-export const dialogActions = style({
-  display: 'flex',
-  justifyContent: 'flex-end',
-  gap: '8px',
-  marginTop: '4px',
-})

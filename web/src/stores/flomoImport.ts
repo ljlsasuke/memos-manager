@@ -16,11 +16,16 @@ const [token, setToken] = createSignal('')
 const [rememberToken, setRememberToken] = createSignal(true)
 const [skipDuplicates, setSkipDuplicates] = createSignal(true)
 const [timezoneOffset, setTimezoneOffset] = createSignal(-new Date().getTimezoneOffset())
+/** 正在提交导入请求（从确认到拿到 jobId 之间） */
 const [starting, setStarting] = createSignal(false)
 /** 已发出取消请求、等后端确认的过渡态：按钮禁用 + 状态列显示「取消中」 */
 const [cancelling, setCancelling] = createSignal(false)
 const [job, setJob] = createSignal<FlomoJob | null>(null)
 const [error, setError] = createSignal<string | null>(null)
+/** 当前跟踪的任务 id：非 null 表示有导入任务属于这个界面（提交中/运行中/刚结束待确认） */
+const [activeJobId, setActiveJobId] = createSignal<string | null>(null)
+/** 导入向导弹窗是否展开；收起时由右侧胶囊展示进度 */
+const [expanded, setExpanded] = createSignal(false)
 
 let initialized = false
 let pollGeneration = 0
@@ -48,6 +53,17 @@ export function selectFlomoInstance(id: string): void {
   checkToken(id)
 }
 
+function notifyJobFinished(finished: FlomoJob): void {
+  if (finished.status === 'done') {
+    const detail = `成功 ${finished.created} 条，跳过 ${finished.skipped} 条${finished.failed > 0 ? `，失败 ${finished.failed} 条` : ''}`
+    toast.success('导入完成', detail)
+  } else if (finished.status === 'failed') {
+    toast.error('导入失败', finished.errors[0]?.message)
+  } else {
+    toast.success('已取消导入')
+  }
+}
+
 const pollJob = async (jobId: string): Promise<void> => {
   const generation = ++pollGeneration
   while (true) {
@@ -57,6 +73,13 @@ const pollJob = async (jobId: string): Promise<void> => {
       setJob(current)
       if (current.status !== 'running') {
         if (current.created > 0) void appStore.refresh()
+        // 弹窗收起时结果不留在界面上，用通知告知；展开时保留在弹窗里等用户确认
+        if (!expanded()) {
+          notifyJobFinished(current)
+          setCancelling(false)
+          setJob(null)
+          setActiveJobId(null)
+        }
         return
       }
     } catch (err) {
@@ -79,12 +102,17 @@ export function initFlomoStore(): void {
     .currentJob()
     .then((current) => {
       if (!current) return undefined
-      setJob(current)
       if (current.instanceId) {
         setSelectedId(current.instanceId)
         checkToken(current.instanceId)
       }
-      if (current.status === 'running') void pollJob(current.id)
+      // 只有仍在运行的任务才接续到界面（收起态胶囊）；已结束的任务不回显到弹窗
+      if (current.status === 'running') {
+        setActiveJobId(current.id)
+        setJob(current)
+        setExpanded(false)
+        void pollJob(current.id)
+      }
       return undefined
     })
     .catch(() => undefined)
@@ -98,44 +126,49 @@ export function ensureDefaultFlomoInstance(): void {
   selectFlomoInstance((list.find((item) => item.healthy) ?? list[0]!).id)
 }
 
-export const flomoImportStore = {
-  preview,
-  uploading,
-  selectedId,
-  hasToken,
-  token,
-  rememberToken,
-  skipDuplicates,
-  timezoneOffset,
-  starting,
-  cancelling,
-  job,
-  error,
-  setToken,
-  setRememberToken,
-  setSkipDuplicates,
-  setTimezoneOffset,
-  clearError: () => setError(null),
-  reportError: (message: string) => setError(message),
-  init: initFlomoStore,
-  ensureDefaultInstance: ensureDefaultFlomoInstance,
-  selectInstance: selectFlomoInstance,
+/** 导入进行中（提交请求/任务运行/等待结果确认） */
+function isActive(): boolean {
+  return starting() || activeJobId() !== null
 }
 
-export async function uploadFlomoFile(file: File): Promise<void> {
+/** 选择导出文件：打开弹窗并进入解析阶段 */
+export async function openFlomoImport(file: File): Promise<void> {
   pollGeneration++
   setError(null)
   setCancelling(false)
-  setJob(null)
   setPreview(null)
+  setJob(null)
+  setActiveJobId(null)
+  setExpanded(true)
   setUploading(true)
   try {
     setPreview(await flomoApi.uploadPreview(file))
   } catch (err) {
     toast.error((err as Error).message)
+    setExpanded(false)
   } finally {
     setUploading(false)
   }
+}
+
+export function expandFlomoImport(): void {
+  setExpanded(true)
+}
+
+export function collapseFlomoImport(): void {
+  setExpanded(false)
+}
+
+/** 丢弃当前导入界面状态（取消预览、关闭结果） */
+export function discardFlomoImport(): void {
+  pollGeneration++
+  setExpanded(false)
+  setPreview(null)
+  setJob(null)
+  setActiveJobId(null)
+  setError(null)
+  setCancelling(false)
+  setToken('')
 }
 
 export async function startFlomoImport(): Promise<void> {
@@ -149,7 +182,6 @@ export async function startFlomoImport(): Promise<void> {
   }
   setError(null)
   setCancelling(false)
-  setJob(null)
   setStarting(true)
   try {
     const { jobId } = await flomoApi.startImport({
@@ -161,7 +193,11 @@ export async function startFlomoImport(): Promise<void> {
       skipDuplicates: skipDuplicates(),
     })
     if (rawToken && rememberToken()) setHasToken(true)
-    await pollJob(jobId)
+    // 确认导入后丢弃预览与表单状态：进度视图只依赖任务本身
+    setPreview(null)
+    setToken('')
+    setActiveJobId(jobId)
+    void pollJob(jobId)
   } catch (err) {
     toast.error((err as Error).message)
   } finally {
@@ -190,3 +226,35 @@ createEffect(
     if (status !== 'running') setCancelling(false)
   },
 )
+
+export const flomoImportStore = {
+  preview,
+  uploading,
+  selectedId,
+  hasToken,
+  token,
+  rememberToken,
+  skipDuplicates,
+  timezoneOffset,
+  starting,
+  cancelling,
+  job,
+  error,
+  expanded,
+  isActive,
+  setToken,
+  setRememberToken,
+  setSkipDuplicates,
+  setTimezoneOffset,
+  clearError: () => setError(null),
+  reportError: (message: string) => setError(message),
+  init: initFlomoStore,
+  ensureDefaultInstance: ensureDefaultFlomoInstance,
+  selectInstance: selectFlomoInstance,
+  openFile: openFlomoImport,
+  startImport: startFlomoImport,
+  cancelImport: cancelFlomoImport,
+  expand: expandFlomoImport,
+  collapse: collapseFlomoImport,
+  discard: discardFlomoImport,
+}

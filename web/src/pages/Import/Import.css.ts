@@ -209,9 +209,46 @@ export const errorList = style({
   lineHeight: 1.7,
 })
 
-export const actions = style({
+export const reviewBody = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '12px',
+})
+
+export const parsing = style({
   display: 'flex',
   alignItems: 'center',
+  gap: '10px',
+  padding: '18px 4px',
+  fontSize: '13px',
+  color: vars.color.muted,
+})
+
+/** 右侧中间吸附的进度胶囊（右下角留给 toast） */
+export const dock = style({
+  position: 'fixed',
+  right: 0,
+  top: '50%',
+  transform: 'translateY(-50%)',
+  zIndex: 60,
+  display: 'inline-flex',
+  alignItems: 'center',
   gap: '8px',
-  flexWrap: 'wrap',
+  padding: '10px 14px 10px 12px',
+  border: `1px solid ${vars.color.accent}`,
+  borderRight: 'none',
+  borderRadius: '999px 0 0 999px',
+  backgroundColor: vars.color.accent,
+  color: vars.color.accentInk,
+  font: 'inherit',
+  fontSize: '12.5px',
+  fontWeight: 600,
+  cursor: 'pointer',
+  boxShadow: '0 6px 20px rgba(43, 108, 246, 0.28)',
+  selectors: {
+    '&:hover': {
+      backgroundColor: vars.color.accentHover,
+      borderColor: vars.color.accentHover,
+    },
+  },
 })

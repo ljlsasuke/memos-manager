@@ -5,6 +5,8 @@ import type { FormValues, InstanceView, SystemInfo } from '@/types'
 import { instancesApi } from '@/api/instances'
 import Button from '@/components/Button'
 import DirPicker from '@/components/DirPicker'
+import Modal from '@/components/Modal'
+import * as m from '@/components/Modal.css'
 import { dirOf } from '@/lib/paths'
 import * as f from '@/styles/form.css'
 import * as s from '@/styles/settings.css'
@@ -79,25 +81,19 @@ export default function InstanceForm(props: Props) {
   }
 
   return (
-    <div
-      class={u.overlay}
-      role="presentation"
-      onMouseDown={(e) => {
-        if (e.currentTarget === e.target) props.onClose()
-      }}
+    <Modal
+      open
+      title={props.initial ? `编辑「${props.initial.name}」` : '新建实例'}
+      size="md"
+      onDismiss={() => props.onClose()}
     >
       <form
-        class={f.dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-label={props.initial ? `编辑「${props.initial.name}」` : '新建实例'}
+        class={m.stack}
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
         }}
       >
-        <h3 class={f.dialogTitle}>{props.initial ? `编辑「${props.initial.name}」` : '新建实例'}</h3>
-
         <label class={f.field}>
           <span class={f.fieldLabel}>名称</span>
           <input
@@ -180,7 +176,7 @@ export default function InstanceForm(props: Props) {
           </span>
         </label>
 
-        <div class={f.dialogActions}>
+        <div class={m.actions}>
           <button type="button" class={u.btn.ghost} onClick={() => props.onClose()}>
             取消
           </button>
@@ -189,6 +185,6 @@ export default function InstanceForm(props: Props) {
           </Button>
         </div>
       </form>
-    </div>
+    </Modal>
   )
 }
