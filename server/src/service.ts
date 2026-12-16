@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import type {
   DirListing,
@@ -59,6 +59,8 @@ export interface ServiceOptions {
   verifyExe?: (candidate: string) => VerifyResult | Promise<VerifyResult>
   /** 测试用：覆盖日志目录 */
   logDir?: string
+  /** 测试用：覆盖 flomo 附属数据（token/账本/快照）目录 */
+  homeDir?: string
 }
 
 export async function createService(
@@ -165,14 +167,23 @@ export async function createService(
       if (deleteData) {
         const dir = manager.effective(target).dataDir
         const guard = dir.length > 6 && !/^[a-zA-Z]:[\\/]?$/.test(dir) && !isInside(HOME, dir)
-        if (!guard) throw new AppError(`拒绝删除可疑路径：${dir}`)
-        const { rm } = await import('node:fs/promises')
-        await rm(dir, { recursive: true, force: true }).catch(() => {})
+        if (!guard) throw new AppError(`拒绝清空可疑路径：${dir}`)
+        // 只清空目录内容，保留目录本身（memos 期望目录存在，下次接管无需重建）
+        const { readdir, rm } = await import('node:fs/promises')
+        const children = await readdir(dir).catch(() => [] as string[])
+        for (const child of children) {
+          await rm(join(dir, child), { recursive: true, force: true }).catch(() => {})
+        }
       }
 
       state = { ...state, instances: state.instances.filter((i) => i.id !== id) }
       await persist()
+      // 附属数据清理：这里只声明「实例已删除」该做什么，
+      // 具体删什么、怎么删（flomo token/账本/快照、实例日志）由各归属模块自行实现，
+      // 存储形式（JSON/SQLite 等）的变化不影响本层。
       manager.forget(id)
+      manager.forgetLog(id, options.logDir)
+      await flomo.onInstanceRemoved(id)
       return { ok: true }
     })
   }
@@ -208,7 +219,7 @@ export async function createService(
   }
 
   const flomo = new FlomoImportService({
-    homeDir: HOME,
+    homeDir: options.homeDir ?? HOME,
     findInstance: (id) => state.instances.find((item) => item.id === id),
     viewInstance: (inst) => manager.view(inst),
     startInstance: (id) => startInstance(id),

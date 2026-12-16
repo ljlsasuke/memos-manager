@@ -1,6 +1,6 @@
 import type { FlomoJob, FlomoPreview, Instance, InstanceView } from '@memos-manager/shared'
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 import type { MemosClient } from './memos-client'
@@ -184,6 +184,29 @@ export class FlomoImportService {
   async tokenStatus(instanceId: string): Promise<{ hasToken: boolean }> {
     if (!this.deps.findInstance(instanceId)) throw new AppError('实例不存在', 404)
     return { hasToken: await this.store.hasToken(instanceId) }
+  }
+
+  /**
+   * 实例被删除时的清理入口：调用方只声明「该实例已删除」，
+   * 具体清理哪些数据、怎么删（token / 去重账本 / 任务快照）由本模块与存储层实现。
+   */
+  async onInstanceRemoved(instanceId: string): Promise<void> {
+    await this.store.forgetInstance(instanceId)
+    this.forgetJob(instanceId)
+  }
+
+  /** 删除该实例的任务快照（内存 + 落盘），快照文件结构不外泄 */
+  private forgetJob(instanceId: string): void {
+    for (const [jobId, job] of this.jobs) {
+      if (job.instanceId === instanceId) this.jobs.delete(jobId)
+    }
+    if (!existsSync(this.jobFile)) return
+    try {
+      const raw = JSON.parse(readFileSync(this.jobFile, 'utf8')) as { instanceId?: unknown }
+      if (raw.instanceId === instanceId) rmSync(this.jobFile, { force: true })
+    } catch {
+      /* 损坏的旧快照直接忽略 */
+    }
   }
 
   async startImport(input: FlomoStartInput): Promise<{ jobId: string }> {

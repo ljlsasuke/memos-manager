@@ -110,9 +110,20 @@ export class FlomoStore {
     await this.queueWrite(this.ledgerFile, ledger)
   }
 
+  /**
+   * 实例被删除：清掉该实例的 token 与去重账本。
+   * 存储实现（当前是 JSON 文件，将来可能换 SQLite）只体现在这里，调用方不感知。
+   */
   async forgetInstance(instanceId: string): Promise<void> {
+    const tokens = await this.loadTokens()
+    if (tokens[instanceId]) {
+      delete tokens[instanceId]
+      await this.queueWrite(this.tokensFile, tokens)
+    }
     const ledger = await this.loadLedger()
-    delete ledger.instances[instanceId]
-    await this.queueWrite(this.ledgerFile, ledger)
+    if (ledger.instances[instanceId]) {
+      delete ledger.instances[instanceId]
+      await this.queueWrite(this.ledgerFile, ledger)
+    }
   }
 }

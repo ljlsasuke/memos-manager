@@ -7,7 +7,8 @@ export interface InstancesApi {
   list(): Promise<InstanceView[]>
   create(body: FormValues): Promise<InstanceView>
   update(id: string, body: Partial<FormValues>): Promise<InstanceView>
-  remove(id: string): Promise<{ ok: true }>
+  /** deleteData: 同时清空数据目录内容（目录本身保留） */
+  remove(id: string, options?: { deleteData?: boolean }): Promise<{ ok: true }>
   start(id: string): Promise<InstanceView>
   stop(id: string): Promise<InstanceView>
   /** 实例运行日志尾部 */
@@ -30,8 +31,8 @@ class InstancesApiClient implements InstancesApi {
     return orpc.instances.update({ id, patch: body })
   }
 
-  remove(id: string): Promise<{ ok: true }> {
-    return orpc.instances.remove({ id })
+  remove(id: string, options?: { deleteData?: boolean }): Promise<{ ok: true }> {
+    return orpc.instances.remove({ id, deleteData: options?.deleteData })
   }
 
   start(id: string): Promise<InstanceView> {

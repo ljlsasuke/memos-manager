@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, openSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, rmSync, writeSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
@@ -388,4 +388,13 @@ export { store }
 
 export function forget(id: string): void {
   runtimes.delete(id)
+}
+
+/** 删除实例的运行日志文件；日志目录结构属于 manager 内部实现，调用方不感知 */
+export function forgetLog(id: string, logDir = LOG_DIR): void {
+  try {
+    rmSync(join(logDir, `${id}.log`), { force: true })
+  } catch {
+    /* 清理失败不影响删除流程 */
+  }
 }

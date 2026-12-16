@@ -3,6 +3,8 @@ import { createMemo, createSignal, For, onSettled, Show } from 'solid-js'
 import type { InstanceView } from '@/types'
 
 import { instancesApi } from '@/api/instances'
+import ConfirmDialog from '@/components/ConfirmDialog'
+import * as c from '@/components/ConfirmDialog.css'
 import Icon from '@/components/Icon'
 import InstanceCard from '@/pages/Instances/InstanceCard'
 import InstanceForm from '@/pages/Instances/InstanceForm'
@@ -10,6 +12,7 @@ import * as s from '@/pages/Instances/Instances.css'
 import LogDrawer from '@/pages/Instances/LogDrawer'
 import { paths } from '@/router'
 import { appStore } from '@/stores/app'
+import * as f from '@/styles/form.css'
 import * as u from '@/styles/ui.css'
 
 export default function Instances() {
@@ -18,6 +21,8 @@ export default function Instances() {
   const [notice, setNotice] = createSignal<string | null>(null)
   const [formFor, setFormFor] = createSignal<InstanceView | 'new' | null>(null)
   const [logFor, setLogFor] = createSignal<InstanceView | null>(null)
+  const [confirmFor, setConfirmFor] = createSignal<InstanceView | null>(null)
+  const [purgeData, setPurgeData] = createSignal(false)
 
   const system = appStore.system
   const instances = appStore.instances
@@ -69,12 +74,26 @@ export default function Instances() {
   const onStop = (inst: InstanceView) =>
     run(inst.id, () => instancesApi.stop(inst.id), `停止「${inst.name}」`)
 
-  const onDelete = (inst: InstanceView) => {
-    const ok = window.confirm(
-      `删除实例「${inst.name}」？\n\n只移除管理记录，数据目录 ${inst.effectiveDataDir} 不会被删除。`,
-    )
-    if (!ok) return
-    return run(inst.id, () => instancesApi.remove(inst.id), `删除「${inst.name}」`)
+  const askDelete = (inst: InstanceView) => {
+    setPurgeData(false)
+    setConfirmFor(inst)
+  }
+
+  const onConfirmDelete = async () => {
+    const inst = confirmFor()
+    if (!inst || busyId() === inst.id) return
+    setBusyId(inst.id)
+    setError(null)
+    try {
+      await instancesApi.remove(inst.id, { deleteData: purgeData() })
+      showNotice(`删除「${inst.name}」成功`)
+      await appStore.refresh()
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusyId(null)
+      setConfirmFor(null)
+    }
   }
 
   return (
@@ -144,7 +163,7 @@ export default function Instances() {
               onStop={() => void onStop(inst())}
               onLogs={() => setLogFor(inst())}
               onEdit={() => setFormFor(inst())}
-              onDelete={() => void onDelete(inst())}
+              onDelete={() => askDelete(inst())}
             />
           )}
         </For>
@@ -180,6 +199,42 @@ export default function Instances() {
       </Show>
 
       <Show when={logFor()}>{(inst) => <LogDrawer inst={inst()} onClose={() => setLogFor(null)} />}</Show>
+
+      <Show when={confirmFor()}>
+        {(inst) => (
+          <ConfirmDialog
+            title={`删除实例「${inst().name}」`}
+            confirmLabel={purgeData() ? '删除并清空数据' : '删除实例'}
+            danger
+            busy={busyId() === inst().id}
+            onConfirm={() => void onConfirmDelete()}
+            onClose={() => {
+              if (busyId() !== inst().id) setConfirmFor(null)
+            }}
+          >
+            <p class={c.message}>将移除该实例的管理记录，实例需要已停止。此操作不可恢复。</p>
+            <label class={f.checkbox}>
+              <input
+                type="checkbox"
+                class={f.checkboxInput}
+                checked={purgeData()}
+                disabled={busyId() === inst().id}
+                onChange={(e) => setPurgeData(e.currentTarget.checked)}
+              />
+              <span class={f.checkboxLabel}>
+                同时清空数据目录内容
+                <small class={f.checkboxHint}>
+                  删除 <span class={u.mono}>{inst().effectiveDataDir}</span> 里的全部文件
+                  （memos_prod.db、附件等），目录本身保留。
+                </small>
+              </span>
+            </label>
+            <Show when={purgeData()}>
+              <p class={c.warn}>⚠️ 勾选后该实例的全部笔记与附件将被永久删除，且无法找回。</p>
+            </Show>
+          </ConfirmDialog>
+        )}
+      </Show>
     </div>
   )
 }
