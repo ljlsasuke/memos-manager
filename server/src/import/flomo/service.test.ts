@@ -41,7 +41,6 @@ const instance: Instance = {
   name: '测试实例',
   dataDir: '/tmp/data',
   port: 18081,
-  noArgs: false,
   autoStart: false,
   createdAt: '2026-01-01T00:00:00.000Z',
 }
@@ -49,13 +48,12 @@ const instance: Instance = {
 function makeView(port: number, healthy = true): InstanceView {
   return {
     ...instance,
+    port,
     status: healthy ? 'running' : 'stopped',
     healthy,
     pid: healthy ? 1234 : null,
     owned: false,
     url: `http://127.0.0.1:${port}`,
-    effectivePort: port,
-    effectiveDataDir: instance.dataDir,
     exe: '',
     version: null,
     lastStartedAt: null,

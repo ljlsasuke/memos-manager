@@ -224,7 +224,7 @@ export default function ImportPage() {
               <For each={appStore.instances()}>
                 {(inst) => (
                   <option value={inst.id}>
-                    {inst.name}（{inst.healthy ? '运行中' : '未运行'} · :{inst.effectivePort}）
+                    {inst.name}（{inst.healthy ? '运行中' : '未运行'} · :{inst.port}）
                   </option>
                 )}
               </For>

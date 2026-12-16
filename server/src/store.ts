@@ -18,13 +18,12 @@ async function readState(file = STATE_FILE): Promise<ManagerState | null> {
       // 旧状态文件无此字段：按用户偏好默认关闭限流（已存在字段则尊重历史值）
       rateLimitDisabled: raw.rateLimitDisabled === undefined ? true : Boolean(raw.rateLimitDisabled),
       instances: raw.instances.map((i) => {
-        const { id, name, dataDir, port, noArgs, autoStart, createdAt } = i as Partial<Instance>
+        const { id, name, dataDir, port, autoStart, createdAt } = i as Partial<Instance>
         return {
           id: id ?? crypto.randomUUID(),
           name: name ?? '实例',
           dataDir: dataDir ?? defaultDataDir(),
           port: port ?? MEMOS_DEFAULT_PORT,
-          noArgs: Boolean(noArgs),
           autoStart: Boolean(autoStart),
           createdAt: createdAt ?? new Date().toISOString(),
         }
@@ -45,14 +44,13 @@ export async function saveState(state: ManagerState, file = STATE_FILE): Promise
   await rename(tmp, file)
 }
 
-/** 首次启动时的默认实例：语义就是「双击 memos.exe，不带任何参数」 */
+/** 首次启动时的默认实例：普通实例，只是默认值填成 memos 的端口与数据目录 */
 export function seedDefaultInstance(): Instance {
   return {
     id: crypto.randomUUID(),
     name: '默认实例',
     dataDir: defaultDataDir(),
     port: MEMOS_DEFAULT_PORT,
-    noArgs: true,
     autoStart: false,
     createdAt: new Date().toISOString(),
   }

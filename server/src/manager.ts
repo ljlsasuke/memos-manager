@@ -1,11 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, rmSync, writeSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 import type { Instance, InstanceView, Status, VerifyResult } from './types'
 
-import { LOG_DIR, MEMOS_DEFAULT_PORT, defaultDataDir } from './config'
+import { LOG_DIR } from './config'
 import { samePath } from './dirs'
 import * as plat from './platform'
 import * as store from './store'
@@ -94,13 +94,6 @@ function withInstanceLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
   })
 }
 
-/** noArgs 实例的真实端口/目录由 memos 默认值决定，不能用记录里的值 */
-export function effective(inst: Instance): { port: number; dataDir: string } {
-  return inst.noArgs
-    ? { port: MEMOS_DEFAULT_PORT, dataDir: defaultDataDir() }
-    : { port: inst.port, dataDir: inst.dataDir }
-}
-
 async function probeHealth(port: number): Promise<boolean> {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(900) })
@@ -147,9 +140,9 @@ async function isMemosProcess(pid: number): Promise<boolean> {
 }
 
 export async function view(inst: Instance, opts: { fresh?: boolean } = {}): Promise<InstanceView> {
-  const eff = effective(inst)
+  const { port } = inst
   const s = rt(inst.id)
-  const healthy = await probeHealth(eff.port)
+  const healthy = await probeHealth(port)
 
   let pid: number | null = null
   let owned = false
@@ -159,7 +152,7 @@ export async function view(inst: Instance, opts: { fresh?: boolean } = {}): Prom
   } else if (healthy) {
     // 孤儿实例：管理器重启过，进程还在，只能靠端口反查（带短缓存，避免每次轮询都起 netstat/lsof）
     if (opts.fresh || s.pidAt === 0 || Date.now() - s.pidAt > PID_TTL_MS) {
-      s.pid = await plat.pidByPort(eff.port)
+      s.pid = await plat.pidByPort(port)
       s.pidAt = Date.now()
     }
     if (s.pid && plat.isAlive(s.pid)) pid = s.pid
@@ -176,7 +169,7 @@ export async function view(inst: Instance, opts: { fresh?: boolean } = {}): Prom
 
   let version = s.version
   if (healthy && (!version || Date.now() - s.versionAt > VERSION_TTL_MS)) {
-    const p = await probeProfile(eff.port)
+    const p = await probeProfile(port)
     version = p.version
     s.version = version
     s.versionAt = Date.now()
@@ -189,14 +182,12 @@ export async function view(inst: Instance, opts: { fresh?: boolean } = {}): Prom
     healthy,
     pid,
     owned,
-    url: `http://127.0.0.1:${eff.port}`,
-    effectivePort: eff.port,
-    effectiveDataDir: eff.dataDir,
+    url: `http://127.0.0.1:${port}`,
     exe: memosExe,
     version,
     lastStartedAt: s.startingAt ? new Date(s.startingAt).toISOString() : null,
     error: healthy ? null : s.error,
-    portFree: healthy ? false : await plat.isPortFree(eff.port),
+    portFree: healthy ? false : await plat.isPortFree(port),
   }
 }
 
@@ -209,14 +200,14 @@ export function start(inst: Instance): Promise<InstanceView> {
 }
 
 async function startLocked(inst: Instance): Promise<InstanceView> {
-  const eff = effective(inst)
+  const { port, dataDir } = inst
   const s = rt(inst.id)
 
-  if (await probeHealth(eff.port)) {
-    throw new Error(`端口 ${eff.port} 上已经有 memos 在运行，无需重复启动`)
+  if (await probeHealth(port)) {
+    throw new Error(`端口 ${port} 上已经有 memos 在运行，无需重复启动`)
   }
-  if (!(await plat.isPortFree(eff.port, '127.0.0.1'))) {
-    throw new Error(`端口 ${eff.port} 被其他程序占用，请换一个端口`)
+  if (!(await plat.isPortFree(port, '127.0.0.1'))) {
+    throw new Error(`端口 ${port} 被其他程序占用，请换一个端口`)
   }
   if (!memosExe) {
     throw new Error('还没有配置 memos.exe 的路径，请先在「设置」里填写')
@@ -225,9 +216,9 @@ async function startLocked(inst: Instance): Promise<InstanceView> {
     throw new Error(`配置的 memos.exe 不存在：${memosExe}，请到「设置」里更新路径`)
   }
 
-  const args = inst.noArgs ? [] : ['--port', String(eff.port), '--data', eff.dataDir]
+  const args = ['--port', String(port), '--data', dataDir]
   if (rateLimitDisabled) args.push('--rate-limit=false')
-  if (!inst.noArgs) mkdirSync(eff.dataDir, { recursive: true })
+  mkdirSync(dataDir, { recursive: true })
   mkdirSync(LOG_DIR, { recursive: true })
 
   const logPath = join(LOG_DIR, `${inst.id}.log`)
@@ -241,7 +232,7 @@ async function startLocked(inst: Instance): Promise<InstanceView> {
   let child: ChildProcess
   try {
     child = spawn(memosExe, args, {
-      cwd: inst.noArgs ? dirname(memosExe) : eff.dataDir,
+      cwd: dataDir,
       stdio: ['ignore', fd, fd],
       windowsHide: true,
       detached: true, // 管理器退出/崩溃后实例仍继续跑
@@ -279,7 +270,7 @@ async function startLocked(inst: Instance): Promise<InstanceView> {
     }
   })
 
-  const ready = await waitReady(eff.port, READY_TIMEOUT_MS)
+  const ready = await waitReady(port, READY_TIMEOUT_MS)
   if (!ready) {
     s.error = `启动超时：${READY_TIMEOUT_MS / 1000}s 内 /healthz 未就绪，详见日志`
     if (child.pid) {
@@ -298,7 +289,7 @@ export function stop(inst: Instance): Promise<InstanceView> {
 }
 
 async function stopLocked(inst: Instance): Promise<InstanceView> {
-  const eff = effective(inst)
+  const { port } = inst
   const s = rt(inst.id)
 
   let pid = s.child?.pid ?? null
@@ -308,7 +299,7 @@ async function stopLocked(inst: Instance): Promise<InstanceView> {
   }
 
   if (!pid) {
-    const portPid = await plat.pidByPort(eff.port)
+    const portPid = await plat.pidByPort(port)
     if (!portPid) {
       s.child = null
       s.error = null
@@ -317,11 +308,9 @@ async function stopLocked(inst: Instance): Promise<InstanceView> {
       return view(inst, { fresh: true })
     }
     // 不是自有 child 时，必须先确认端口上的进程确实是本管理器的 memos，避免误杀其他程序
-    const healthy = await probeHealth(eff.port)
+    const healthy = await probeHealth(port)
     if (!healthy || !(await isMemosProcess(portPid))) {
-      throw new Error(
-        `端口 ${eff.port} 被进程 ${portPid} 占用，且无法确认它是本管理器启动的 memos，已拒绝结束`,
-      )
+      throw new Error(`端口 ${port} 被进程 ${portPid} 占用，且无法确认它是本管理器启动的 memos，已拒绝结束`)
     }
     pid = portPid
   }
@@ -334,7 +323,7 @@ async function stopLocked(inst: Instance): Promise<InstanceView> {
       await plat.killPid(pid, true)
       await plat.waitPidGone(pid, 6000)
     }
-    await plat.waitPortFree(eff.port, 6000)
+    await plat.waitPortFree(port, 6000)
   } finally {
     s.stopping = false
     s.pid = null
@@ -342,8 +331,8 @@ async function stopLocked(inst: Instance): Promise<InstanceView> {
   }
 
   if (s.child?.pid === pid) s.child = null
-  if (await probeHealth(eff.port)) {
-    s.error = `进程 ${pid} 已被结束，但端口 ${eff.port} 仍被占用`
+  if (await probeHealth(port)) {
+    s.error = `进程 ${pid} 已被结束，但端口 ${port} 仍被占用`
   } else {
     s.error = null
   }
@@ -352,12 +341,10 @@ async function stopLocked(inst: Instance): Promise<InstanceView> {
 
 export async function adoptOrphans(instances: Instance[]): Promise<void> {
   for (const inst of instances) {
-    const eff = effective(inst)
-    if (await probeHealth(eff.port)) {
-      const pid = await plat.pidByPort(eff.port)
-      console.log(
-        `↻ 发现已在运行的实例「${inst.name}」${eff.port}${pid ? ` (pid ${pid})` : ''}，接管为外部进程`,
-      )
+    const { port } = inst
+    if (await probeHealth(port)) {
+      const pid = await plat.pidByPort(port)
+      console.log(`↻ 发现已在运行的实例「${inst.name}」${port}${pid ? ` (pid ${pid})` : ''}，接管为外部进程`)
     }
   }
 }

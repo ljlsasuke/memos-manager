@@ -41,9 +41,6 @@ export default function InstanceCard(props: Props) {
         <div class={c.title}>
           <span class={u.dotTone[props.inst.status]} aria-hidden="true" />
           <h2 class={c.titleText}>{props.inst.name}</h2>
-          <Show when={props.inst.noArgs}>
-            <span class={u.badge}>无参数</span>
-          </Show>
           <Show when={props.inst.autoStart}>
             <span class={u.badgeGhost}>自启</span>
           </Show>
@@ -65,8 +62,8 @@ export default function InstanceCard(props: Props) {
         <div class={c.metaItem}>
           <dt class={c.metaTerm}>数据目录</dt>
           <dd class={c.metaDesc}>
-            <span class={[u.mono, u.truncate]} title={props.inst.effectiveDataDir}>
-              {props.inst.effectiveDataDir}
+            <span class={[u.mono, u.truncate]} title={props.inst.dataDir}>
+              {props.inst.dataDir}
             </span>
           </dd>
         </div>
@@ -97,7 +94,7 @@ export default function InstanceCard(props: Props) {
 
       <Show when={props.inst.error}>{(msg) => <p class={c.error}>{msg()}</p>}</Show>
       <Show when={!running() && !props.inst.portFree}>
-        <p class={c.warn}>端口 {props.inst.effectivePort} 被其他程序占用，启动会失败</p>
+        <p class={c.warn}>端口 {props.inst.port} 被其他程序占用，启动会失败</p>
       </Show>
 
       <footer class={c.actions}>

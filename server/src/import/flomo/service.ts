@@ -359,7 +359,7 @@ export class FlomoImportService {
       return { jobId: job.id }
     }
 
-    const baseUrl = `http://127.0.0.1:${view.effectivePort}`
+    const baseUrl = `http://127.0.0.1:${view.port}`
     void this.runJob(
       job,
       entries,

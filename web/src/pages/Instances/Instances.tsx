@@ -209,7 +209,7 @@ export default function Instances() {
               <span class={f.checkboxLabel}>
                 同时清空数据目录内容
                 <small class={f.checkboxHint}>
-                  删除 <span class={u.mono}>{inst().effectiveDataDir}</span> 里的全部文件
+                  删除 <span class={u.mono}>{inst().dataDir}</span> 里的全部文件
                   （memos_prod.db、附件等），目录本身保留。
                 </small>
               </span>

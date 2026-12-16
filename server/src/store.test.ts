@@ -31,7 +31,6 @@ describe('store', () => {
           name: '测试实例',
           dataDir: 'C:/data/a',
           port: 8082,
-          noArgs: false,
           autoStart: true,
           createdAt: '2026-01-01T00:00:00.000Z',
         },
@@ -49,7 +48,8 @@ describe('store', () => {
 
     expect(state.version).toBe(2)
     expect(state.instances).toHaveLength(1)
-    expect(state.instances[0]?.noArgs).toBe(true)
+    expect(state.instances[0]?.port).toBe(8081)
+    expect(state.instances[0]?.dataDir.length).toBeGreaterThan(0)
     expect(typeof state.memosExe).toBe('string')
 
     const onDisk = JSON.parse(await readFile(file, 'utf8')) as ManagerState
@@ -88,7 +88,6 @@ describe('store', () => {
     expect(inst?.id).toBe('x')
     expect(inst?.name).toBe('旧实例')
     expect(inst?.port).toBe(8081)
-    expect(inst?.noArgs).toBe(false)
     expect(inst?.autoStart).toBe(false)
     expect(inst?.dataDir.length).toBeGreaterThan(0)
     expect(typeof inst?.createdAt).toBe('string')

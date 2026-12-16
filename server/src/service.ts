@@ -181,7 +181,7 @@ export async function createService(
       if (view.healthy) throw new AppError('实例正在运行，请先停止再删除', 409)
 
       if (deleteData) {
-        const dir = manager.effective(target).dataDir
+        const dir = target.dataDir
         const guard = dir.length > 6 && !/^[a-zA-Z]:[\\/]?$/.test(dir) && !isInside(HOME, dir)
         if (!guard) throw new AppError(`拒绝清空可疑路径：${dir}`)
         // 只清空目录内容，保留目录本身（memos 期望目录存在，下次接管无需重建）

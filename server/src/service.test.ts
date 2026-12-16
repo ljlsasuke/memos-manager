@@ -37,7 +37,8 @@ describe('service', () => {
     const state = service.state()
 
     expect(state.instances).toHaveLength(1)
-    expect(state.instances[0]?.noArgs).toBe(true)
+    expect(state.instances[0]?.port).toBe(8081)
+    expect(state.instances[0]?.dataDir.length).toBeGreaterThan(0)
 
     const onDisk = JSON.parse(await readFile(stateFile, 'utf8')) as ManagerState
     expect(onDisk.instances).toHaveLength(1)
@@ -55,13 +56,12 @@ describe('service', () => {
 
     const created = await service.createInstance({
       name: '测试实例',
-      noArgs: false,
       port,
       dataDir,
       autoStart: false,
     })
     expect(created.name).toBe('测试实例')
-    expect(created.effectivePort).toBe(port)
+    expect(created.port).toBe(port)
     expect(service.state().instances).toHaveLength(2)
 
     const updated = await service.updateInstance(created.id, { name: '改名了' })
@@ -80,7 +80,6 @@ describe('service', () => {
     const { port: first } = await service.findFreePort(22_000)
     await service.createInstance({
       name: '占端口',
-      noArgs: false,
       port: first,
       dataDir: join(dir, 'd-port'),
     })
@@ -96,8 +95,8 @@ describe('service', () => {
     const port2 = (await service.findFreePort(port1 + 1)).port
 
     const [a, b] = await Promise.all([
-      service.createInstance({ name: 'a', noArgs: false, port: port1, dataDir: join(dir, 'ca') }),
-      service.createInstance({ name: 'b', noArgs: false, port: port2, dataDir: join(dir, 'cb') }),
+      service.createInstance({ name: 'a', port: port1, dataDir: join(dir, 'ca') }),
+      service.createInstance({ name: 'b', port: port2, dataDir: join(dir, 'cb') }),
     ])
 
     expect(a.name).toBe('a')
@@ -113,27 +112,26 @@ describe('service', () => {
     const { port } = await service.findFreePort(20_100)
 
     await expect(
-      service.createInstance({ name: 'x', noArgs: false, port: 80, dataDir: join(dir, 'd1') }),
+      service.createInstance({ name: 'x', port: 80, dataDir: join(dir, 'd1') }),
     ).rejects.toMatchObject({ status: 400, message: '端口必须是 1024–65535 之间的整数' })
 
     await expect(
-      service.createInstance({ name: 'x', noArgs: false, port, dataDir: join(dir, 'missing', 'd') }),
+      service.createInstance({ name: 'x', port, dataDir: join(dir, 'missing', 'd') }),
     ).rejects.toMatchObject({ status: 400 })
 
-    await expect(
-      service.createInstance({ name: 'x', noArgs: false, port, dataDir: '' }),
-    ).rejects.toMatchObject({ status: 400, message: '请填写数据目录' })
+    await expect(service.createInstance({ name: 'x', port, dataDir: '' })).rejects.toMatchObject({
+      status: 400,
+      message: '请填写数据目录',
+    })
 
     const first = await service.createInstance({
       name: 'a',
-      noArgs: false,
       port,
       dataDir: join(dir, 'd1'),
     })
     await expect(
       service.createInstance({
         name: 'b',
-        noArgs: false,
         port,
         dataDir: join(dir, 'd2'),
       }),
@@ -143,7 +141,6 @@ describe('service', () => {
     await expect(
       service.createInstance({
         name: 'c',
-        noArgs: false,
         port: port2,
         dataDir: join(dir, 'd1'),
       }),
@@ -161,7 +158,6 @@ describe('service', () => {
     const { port } = await service.findFreePort(20_300)
     const created = await service.createInstance({
       name: '删目录',
-      noArgs: false,
       port,
       dataDir,
     })
@@ -182,7 +178,6 @@ describe('service', () => {
     const { port } = await service.findFreePort(20_400)
     const created = await service.createInstance({
       name: '清理',
-      noArgs: false,
       port,
       dataDir: join(dir, 'd-clean'),
     })
@@ -242,7 +237,6 @@ describe('service', () => {
 
     const created = await service.createInstance({
       name: '接线',
-      noArgs: false,
       port: fakeServer.port,
       dataDir: join(dir, 'd-wiring'),
     })
@@ -344,7 +338,6 @@ describe('service', () => {
     const { port } = await service.findFreePort(20_400)
     const created = await service.createInstance({
       name: 'logged',
-      noArgs: false,
       port,
       dataDir: join(dir, 'data-logs'),
     })

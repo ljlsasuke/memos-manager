@@ -9,7 +9,6 @@ export const InstanceSchema = z.object({
   name: z.string(),
   dataDir: z.string(),
   port: z.number(),
-  noArgs: z.boolean(),
   autoStart: z.boolean(),
   createdAt: z.string(),
 })
@@ -18,7 +17,6 @@ export type Instance = z.infer<typeof InstanceSchema>
 /** 前端表单/接口提交的实例字段；create 和 update 都允许缺省部分字段 */
 export const InstanceFieldsSchema = z.object({
   name: z.string().optional(),
-  noArgs: z.boolean().optional(),
   port: z.number().optional(),
   dataDir: z.string().optional(),
   autoStart: z.boolean().optional(),
@@ -28,7 +26,6 @@ export type InstanceFields = z.infer<typeof InstanceFieldsSchema>
 /** 新建/编辑实例时的完整表单值 */
 export const FormValuesSchema = InstanceFieldsSchema.extend({
   name: z.string(),
-  noArgs: z.boolean(),
   port: z.number(),
   dataDir: z.string(),
   autoStart: z.boolean(),
@@ -42,8 +39,6 @@ export const InstanceViewSchema = InstanceSchema.extend({
   pid: z.number().nullable(),
   owned: z.boolean(),
   url: z.string(),
-  effectivePort: z.number(),
-  effectiveDataDir: z.string(),
   exe: z.string(),
   version: z.string().nullable(),
   lastStartedAt: z.string().nullable(),

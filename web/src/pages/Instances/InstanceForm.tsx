@@ -24,12 +24,9 @@ export default function InstanceForm(props: Props) {
   const [values, setValues] = createSignal<FormValues>(
     untrack(() => ({
       name: props.initial?.name ?? '',
-      noArgs: props.initial?.noArgs ?? false,
       // 新建时先用默认值占位，随后异步向后端请求真实推荐端口（会跳过已登记/已占用端口）
-      port: props.initial?.noArgs
-        ? (props.system?.defaultPort ?? 8081)
-        : (props.initial?.effectivePort ?? (props.system?.defaultPort ?? 8081) + 1),
-      dataDir: props.initial?.effectiveDataDir ?? '',
+      port: props.initial?.port ?? (props.system?.defaultPort ?? 8081) + 1,
+      dataDir: props.initial?.dataDir ?? '',
       autoStart: props.initial?.autoStart ?? false,
     })),
   )
@@ -39,7 +36,7 @@ export default function InstanceForm(props: Props) {
 
   // 新建实例：打开表单时即请求一次空闲端口推荐（后端会排除已登记端口）。
   // 编辑实例不请求，保持用户已配置的端口。
-  if (!props.initial && !untrack(() => values()).noArgs) {
+  if (!props.initial) {
     void instancesApi
       .freePort((props.system?.defaultPort ?? 8081) + 1)
       .then((result) => {
@@ -111,21 +108,6 @@ export default function InstanceForm(props: Props) {
           />
         </label>
 
-        <label class={f.checkbox}>
-          <input
-            type="checkbox"
-            class={f.checkboxInput}
-            checked={values().noArgs}
-            onChange={(e) => set('noArgs', e.currentTarget.checked)}
-          />
-          <span class={f.checkboxLabel}>
-            无参数启动（等价于双击 memos.exe）
-            <small class={f.checkboxHint}>
-              端口固定 {props.system?.defaultPort ?? 8081}，数据目录由 memos 默认逻辑决定
-            </small>
-          </span>
-        </label>
-
         <label class={f.field}>
           <span class={f.fieldLabel}>端口</span>
           <div class={u.row}>
@@ -133,16 +115,10 @@ export default function InstanceForm(props: Props) {
               type="number"
               min={1024}
               max={65535}
-              disabled={values().noArgs}
-              value={values().noArgs ? (props.system?.defaultPort ?? 8081) : values().port}
+              value={values().port}
               onInput={(e) => set('port', Number(e.currentTarget.value))}
             />
-            <button
-              type="button"
-              class={u.btn.ghost}
-              disabled={values().noArgs}
-              onClick={() => void pickFreePort()}
-            >
+            <button type="button" class={u.btn.ghost} onClick={() => void pickFreePort()}>
               找空闲端口
             </button>
           </div>
@@ -153,14 +129,12 @@ export default function InstanceForm(props: Props) {
           <div class={s.filedRow}>
             <input
               class={[u.mono, s.grow]}
-              disabled={values().noArgs}
-              value={values().noArgs ? (props.system?.defaultDataDir ?? '') : values().dataDir}
+              value={values().dataDir}
               onInput={(e) => set('dataDir', e.currentTarget.value)}
             />
             <button
               type="button"
               class={u.btn.ghost}
-              disabled={values().noArgs}
               onClick={() => {
                 if (!browsing()) {
                   setBrowseDir(dirOf(values().dataDir))
@@ -176,7 +150,7 @@ export default function InstanceForm(props: Props) {
           </small>
         </label>
 
-        <Show when={browsing() && !values().noArgs}>
+        <Show when={browsing()}>
           <DirPicker
             dir={browseDir()}
             mode="dir"

@@ -27,7 +27,6 @@ const view: InstanceView = {
   name: '实例',
   dataDir: '/tmp/data',
   port: 8082,
-  noArgs: false,
   autoStart: false,
   createdAt: '2026-01-01T00:00:00.000Z',
   status: 'stopped',
@@ -35,8 +34,6 @@ const view: InstanceView = {
   pid: null,
   owned: false,
   url: 'http://127.0.0.1:8082',
-  effectivePort: 8082,
-  effectiveDataDir: '/tmp/data',
   exe: '',
   version: null,
   lastStartedAt: null,
@@ -226,7 +223,6 @@ describe('rpc router', () => {
     expect(await client.instances.list()).toHaveLength(1)
     await client.instances.create({
       name: '新实例',
-      noArgs: false,
       port: 8082,
       dataDir: '/tmp/data',
       autoStart: false,
