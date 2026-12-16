@@ -39,6 +39,8 @@ export default function Instances() {
   })
 
   const run = async (id: string, fn: () => Promise<unknown>, label: string) => {
+    // 已有操作在途时直接忽略，避免并发操作互相覆盖 busyId
+    if (busyId()) return
     setBusyId(id)
     try {
       await fn()
@@ -63,18 +65,20 @@ export default function Instances() {
 
   const onConfirmDelete = async () => {
     const inst = confirmFor()
-    if (!inst || busyId() === inst.id) return
+    if (!inst || busyId()) return
     setBusyId(inst.id)
     try {
       await instancesApi.remove(inst.id, { deleteData: purgeData() })
-      toast.success(`删除「${inst.name}」成功`)
-      await appStore.refresh()
     } catch (err) {
+      // 删除失败时保留对话框，方便用户重试
       toast.error((err as Error).message)
+      return
     } finally {
       setBusyId(null)
-      setConfirmFor(null)
     }
+    toast.success(`删除「${inst.name}」成功`)
+    setConfirmFor(null)
+    await appStore.refresh()
   }
 
   return (
@@ -139,6 +143,7 @@ export default function Instances() {
             <InstanceCard
               inst={inst()}
               busy={busyId() === inst().id}
+              locked={busyId() !== null}
               onStart={() => void onStart(inst())}
               onStop={() => void onStop(inst())}
               onLogs={() => setLogFor(inst())}

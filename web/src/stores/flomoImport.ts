@@ -62,6 +62,9 @@ const pollJob = async (jobId: string): Promise<void> => {
     } catch (err) {
       if (generation !== pollGeneration) return
       setError((err as Error).message)
+      // 轮询中断后 job 会停在最后一次快照（可能仍是 running），
+      // 这里同步复位取消中状态，避免按钮永久禁用
+      setCancelling(false)
       return
     }
     await new Promise((resolve) => setTimeout(resolve, JOB_POLL_MS))
@@ -122,6 +125,7 @@ export const flomoImportStore = {
 export async function uploadFlomoFile(file: File): Promise<void> {
   pollGeneration++
   setError(null)
+  setCancelling(false)
   setJob(null)
   setPreview(null)
   setUploading(true)
@@ -144,6 +148,7 @@ export async function startFlomoImport(): Promise<void> {
     return
   }
   setError(null)
+  setCancelling(false)
   setJob(null)
   setStarting(true)
   try {

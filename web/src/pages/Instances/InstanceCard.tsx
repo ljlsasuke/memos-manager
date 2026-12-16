@@ -16,7 +16,10 @@ const LABEL: Record<InstanceView['status'], string> = {
 
 interface Props {
   inst: InstanceView
+  /** 本卡片正在执行操作：按钮转圈 */
   busy: boolean
+  /** 有其它实例操作在途：禁用变更按钮，避免并发操作互相覆盖 */
+  locked: boolean
   onStart: () => void
   onStop: () => void
   onLogs: () => void
@@ -27,9 +30,10 @@ interface Props {
 export default function InstanceCard(props: Props) {
   const running = createMemo(() => props.inst.status === 'running')
   const pending = createMemo(() => props.inst.status === 'starting' || props.inst.status === 'stopping')
-  const disabled = createMemo(() => props.busy || pending())
   /** 等待中 = 本组件正在发请求（busy），或后端正处于 starting/stopping 过渡态 */
   const waiting = createMemo(() => props.busy || pending())
+  /** 变更按钮禁用 = 本卡片或其它实例有操作在途，或后端正处于过渡态 */
+  const blocked = createMemo(() => props.locked || waiting())
 
   return (
     <article class={[c.card, { [c.cardRunning]: running() }]}>
@@ -100,7 +104,7 @@ export default function InstanceCard(props: Props) {
         <Show
           when={running()}
           fallback={
-            <Button loading={waiting()} disabled={disabled() && !waiting()} onClick={() => props.onStart()}>
+            <Button loading={waiting()} disabled={blocked() && !waiting()} onClick={() => props.onStart()}>
               启动
             </Button>
           }
@@ -108,7 +112,7 @@ export default function InstanceCard(props: Props) {
           <Button
             variant="danger"
             loading={waiting()}
-            disabled={disabled() && !waiting()}
+            disabled={blocked() && !waiting()}
             onClick={() => props.onStop()}
           >
             停止
@@ -130,7 +134,7 @@ export default function InstanceCard(props: Props) {
         <Button variant="ghost" disabled={props.busy} onClick={() => props.onEdit()}>
           编辑
         </Button>
-        <Button variant="subtle" disabled={disabled() || running()} onClick={() => props.onDelete()}>
+        <Button variant="subtle" disabled={blocked() || running()} onClick={() => props.onDelete()}>
           删除
         </Button>
       </footer>
