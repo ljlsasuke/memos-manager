@@ -75,6 +75,21 @@ describe('service', () => {
     expect(service.state().instances).toHaveLength(1)
   })
 
+  test('findFreePort 跳过已登记端口（即使实例未在运行）', async () => {
+    const service = await makeService()
+    const { port: first } = await service.findFreePort(22_000)
+    await service.createInstance({
+      name: '占端口',
+      noArgs: false,
+      port: first,
+      dataDir: join(dir, 'd-port'),
+    })
+
+    // 该实例未启动，但端口已登记：从它开始查找必须跳过它
+    const next = await service.findFreePort(first)
+    expect(next.port).toBeGreaterThan(first)
+  })
+
   test('并发创建实例不会丢失状态更新', async () => {
     const service = await makeService()
     const port1 = (await service.findFreePort(21_000)).port

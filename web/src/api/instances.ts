@@ -13,7 +13,7 @@ export interface InstancesApi {
   stop(id: string): Promise<InstanceView>
   /** 实例运行日志尾部 */
   logs(id: string, lines?: number): Promise<{ path: string; content: string; exists: boolean }>
-  /** 从 from 开始找一个空闲端口 */
+  /** 从 from 开始找一个空闲端口（自动跳过所有已登记端口） */
   freePort(from: number): Promise<{ port: number }>
 }
 

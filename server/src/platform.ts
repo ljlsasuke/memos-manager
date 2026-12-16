@@ -59,9 +59,10 @@ export function isPortFree(port: number, host = '0.0.0.0'): Promise<boolean> {
   })
 }
 
-/** 从 from 开始找一个空闲端口 */
-export async function findFreePort(from: number, host = '0.0.0.0'): Promise<number> {
+/** 从 from 开始找一个空闲端口；taken 中的端口视为占用（即使未监听） */
+export async function findFreePort(from: number, host = '0.0.0.0', taken?: Set<number>): Promise<number> {
   for (let p = Math.max(1, from); p <= 65535; p++) {
+    if (taken?.has(p)) continue
     if (await isPortFree(p, host)) return p
   }
   throw new Error('没有可用端口')

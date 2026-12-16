@@ -24,6 +24,7 @@ export default function InstanceForm(props: Props) {
     untrack(() => ({
       name: props.initial?.name ?? '',
       noArgs: props.initial?.noArgs ?? false,
+      // 新建时先用默认值占位，随后异步向后端请求真实推荐端口（会跳过已登记/已占用端口）
       port: props.initial?.noArgs
         ? (props.system?.defaultPort ?? 8081)
         : (props.initial?.effectivePort ?? (props.system?.defaultPort ?? 8081) + 1),
@@ -34,6 +35,23 @@ export default function InstanceForm(props: Props) {
   const [saving, setSaving] = createSignal(false)
   const [browsing, setBrowsing] = createSignal(false)
   const [browseDir, setBrowseDir] = createSignal('')
+
+  // 新建实例：打开表单时即请求一次空闲端口推荐（后端会排除已登记端口）。
+  // 编辑实例不请求，保持用户已配置的端口。
+  if (!props.initial && !untrack(() => values()).noArgs) {
+    void instancesApi
+      .freePort((props.system?.defaultPort ?? 8081) + 1)
+      .then((result) => {
+        // 用户可能已经手动改过端口，只在仍等于初始占位值时覆盖
+        setValues((prev) =>
+          prev.port === (props.system?.defaultPort ?? 8081) + 1 ? { ...prev, port: result.port } : prev,
+        )
+        return undefined
+      })
+      .catch(() => {
+        /* 推荐失败保持占位值，用户仍可手填或点「找空闲端口」 */
+      })
+  }
 
   const patch = (next: Partial<FormValues>) => setValues((prev) => ({ ...prev, ...next }))
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) =>

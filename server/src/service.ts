@@ -42,16 +42,6 @@ export interface AppService {
   flomo: FlomoImportService
 }
 
-async function findFreePort(from?: number): Promise<FreePortResult> {
-  const base = from ?? MEMOS_DEFAULT_PORT
-  try {
-    const port = await plat.findFreePort(Number.isInteger(base) ? base : MEMOS_DEFAULT_PORT, '127.0.0.1')
-    return { port }
-  } catch (err) {
-    throw new AppError((err as Error).message)
-  }
-}
-
 export interface ServiceOptions {
   /** 测试用：覆盖状态文件路径，避免污染真实 ~/.memos-manager */
   stateFile?: string
@@ -87,6 +77,23 @@ export async function createService(
 
   /** --version 结果缓存，避免每次 /api/system 都起一个进程 */
   const versionCache = { path: '', version: null as string | null, at: 0 }
+
+  async function findFreePort(from?: number): Promise<FreePortResult> {
+    const base = from ?? MEMOS_DEFAULT_PORT
+    // 已被实例登记的端口一律视为占用（即使实例未在运行）——
+    // 「找空闲端口」的语义就是给一个与所有已有实例都不冲突的全新端口
+    const taken = new Set(state.instances.map((i) => i.port))
+    try {
+      const port = await plat.findFreePort(
+        Number.isInteger(base) ? base : MEMOS_DEFAULT_PORT,
+        '127.0.0.1',
+        taken,
+      )
+      return { port }
+    } catch (err) {
+      throw new AppError((err as Error).message)
+    }
+  }
 
   async function memoVersion(exe: string): Promise<string | null> {
     if (!exe || !existsSync(exe)) return null
