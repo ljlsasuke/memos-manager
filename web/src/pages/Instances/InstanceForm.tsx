@@ -1,4 +1,4 @@
-import { createEffect, createSignal, createUniqueId, Show, untrack } from 'solid-js'
+import { createEffect, createSignal, createStore, createUniqueId, onSettled, Show, untrack } from 'solid-js'
 
 import type { DataDirCheck, FormValues, InstanceView, SystemInfo } from '@/types'
 
@@ -21,9 +21,8 @@ interface Props {
 }
 
 export default function InstanceForm(props: Props) {
-  // 只在这里取一次初值：untrack 后传给 createSignal 的是普通对象 →
-  // 得到的是普通信号，用户输入不会被 props.system 的轮询刷新覆盖（否则端口会在 3 秒后跳回默认值）
-  const [values, setValues] = createSignal<FormValues>(
+  // 只取打开表单时的快照，避免后台轮询覆盖用户输入。
+  const [values, setValues] = createStore<FormValues>(
     untrack(() => ({
       name: props.initial?.name ?? '',
       // 新建时先用默认值占位，随后异步向后端请求真实推荐端口（会跳过已登记/已占用端口）
@@ -42,7 +41,7 @@ export default function InstanceForm(props: Props) {
 
   // 数据目录变化后（输入或选择目录）实时向后端查询合法性并给出提示
   createEffect(
-    () => ({ dir: values().dataDir.trim(), id: props.initial?.id ?? null }),
+    () => ({ dir: values.dataDir.trim(), id: props.initial?.id ?? null }),
     ({ dir, id }) => {
       if (!dir || (id && dir === initialDataDir)) {
         setDirCheck(null)
@@ -77,28 +76,30 @@ export default function InstanceForm(props: Props) {
 
   // 新建实例：打开表单时即请求一次空闲端口推荐（后端会排除已登记端口）。
   // 编辑实例不请求，保持用户已配置的端口。
-  if (!props.initial) {
+  const placeholder = untrack(() => (props.initial ? null : (props.system?.defaultPort ?? 8081) + 1))
+  onSettled(() => {
+    if (placeholder === null) return
     void instancesApi
-      .freePort((props.system?.defaultPort ?? 8081) + 1)
+      .freePort(placeholder)
       .then((result) => {
-        // 用户可能已经手动改过端口，只在仍等于初始占位值时覆盖
-        setValues((prev) =>
-          prev.port === (props.system?.defaultPort ?? 8081) + 1 ? { ...prev, port: result.port } : prev,
-        )
+        setValues((draft) => {
+          if (draft.port === placeholder) draft.port = result.port
+        })
         return undefined
       })
       .catch(() => {
         /* 推荐失败保持占位值，用户仍可手填或点「找空闲端口」 */
       })
-  }
+  })
 
-  const patch = (next: Partial<FormValues>) => setValues((prev) => ({ ...prev, ...next }))
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) =>
-    patch({ [key]: value } as Partial<FormValues>)
+    setValues((draft) => {
+      draft[key] = value
+    })
 
   const pickFreePort = async () => {
     try {
-      const result = await instancesApi.freePort(values().port || 8081)
+      const result = await instancesApi.freePort(values.port || 8081)
       set('port', result.port)
     } catch (err) {
       props.onError((err as Error).message)
@@ -108,8 +109,8 @@ export default function InstanceForm(props: Props) {
   const submit = async () => {
     setSaving(true)
     try {
-      if (props.initial) await instancesApi.update(props.initial.id, values())
-      else await instancesApi.create(values())
+      if (props.initial) await instancesApi.update(props.initial.id, { ...values })
+      else await instancesApi.create({ ...values })
       props.onSaved()
       props.onClose()
     } catch (err) {
@@ -134,7 +135,7 @@ export default function InstanceForm(props: Props) {
             type="submit"
             form={formId}
             loading={saving()}
-            disabled={!values().dataDir.trim() || dirCheck()?.ok === false}
+            disabled={!values.dataDir.trim() || dirCheck()?.ok === false}
           >
             保存
           </Button>
@@ -153,7 +154,7 @@ export default function InstanceForm(props: Props) {
           <span class={f.fieldLabel}>名称</span>
           <input
             autofocus
-            value={values().name}
+            value={values.name}
             onInput={(e) => set('name', e.currentTarget.value)}
             placeholder="例如：工作笔记"
           />
@@ -166,7 +167,7 @@ export default function InstanceForm(props: Props) {
               type="number"
               min={1024}
               max={65535}
-              value={values().port}
+              value={values.port}
               onInput={(e) => set('port', Number(e.currentTarget.value))}
             />
             <button type="button" class={u.btn.ghost} onClick={() => void pickFreePort()}>
@@ -180,7 +181,7 @@ export default function InstanceForm(props: Props) {
           <div class={s.filedRow}>
             <input
               class={[u.mono, s.grow]}
-              value={values().dataDir}
+              value={values.dataDir}
               onInput={(e) => set('dataDir', e.currentTarget.value)}
             />
             <button
@@ -188,7 +189,7 @@ export default function InstanceForm(props: Props) {
               class={u.btn.ghost}
               onClick={() => {
                 if (!browsing()) {
-                  setBrowseDir(dirOf(values().dataDir))
+                  setBrowseDir(dirOf(values.dataDir))
                 }
                 setBrowsing((v) => !v)
               }}
@@ -230,7 +231,7 @@ export default function InstanceForm(props: Props) {
           <input
             type="checkbox"
             class={f.checkboxInput}
-            checked={values().autoStart}
+            checked={values.autoStart}
             onChange={(e) => set('autoStart', e.currentTarget.checked)}
           />
           <span class={f.checkboxLabel}>

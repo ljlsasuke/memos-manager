@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onSettled, Show } from 'solid-js'
+import { createEffect, createSignal, createStore, For, onSettled, Show } from 'solid-js'
 
 import type { DirListing } from '@/types'
 
@@ -81,20 +81,21 @@ const noteIndent = (depth: number) => `${depth * 14 + 18}px`
 
 export default function DirPicker(props: Props) {
   // 以路径为键缓存每一层的列表结果，展开时才加载（懒加载）
-  const [nodes, setNodes] = createSignal<Record<string, NodeState>>({})
-  const [expanded, setExpanded] = createSignal<Record<string, boolean>>({})
+  const [nodes, setNodes] = createStore<Record<string, NodeState>>({})
+  const [expanded, setExpanded] = createStore<Record<string, boolean>>({})
   const [pickedFile, setPickedFile] = createSignal('')
   const pending = new Map<string, Promise<boolean>>()
 
   const patchNode = (key: string, patch: Partial<NodeState>) =>
-    setNodes((prev) => {
-      const cur = prev[key] ?? { loading: false, loaded: false, error: '', listing: null }
-      return { ...prev, [key]: { ...cur, ...patch } }
+    setNodes((draft) => {
+      const node = draft[key]
+      if (node) Object.assign(node, patch)
+      else draft[key] = { loading: false, loaded: false, error: '', listing: null, ...patch }
     })
 
   const load = (dir: string): Promise<boolean> => {
     const key = pathKey(dir)
-    if (nodes()[key]?.loaded) return Promise.resolve(true)
+    if (nodes[key]?.loaded) return Promise.resolve(true)
     const inflight = pending.get(key)
     if (inflight) return inflight
 
@@ -119,11 +120,13 @@ export default function DirPicker(props: Props) {
 
   const setOpen = (dir: string, open: boolean) => {
     const key = pathKey(dir)
-    setExpanded((prev) => (prev[key] === open ? prev : { ...prev, [key]: open }))
+    setExpanded((draft) => {
+      draft[key] = open
+    })
     if (open) void load(dir)
   }
 
-  const toggle = (dir: string) => setOpen(dir, !expanded()[pathKey(dir)])
+  const toggle = (dir: string) => setOpen(dir, !expanded[pathKey(dir)])
 
   /** 点击目录节点：通知外部选中，并展开该节点（已展开则保持） */
   const focusDir = (dir: string) => {
@@ -157,8 +160,8 @@ export default function DirPicker(props: Props) {
 
   function FolderNode(node: { path: string; label: string; depth: number }) {
     const key = () => pathKey(node.path)
-    const state = () => nodes()[key()]
-    const isOpen = () => Boolean(expanded()[key()])
+    const state = () => nodes[key()]
+    const isOpen = () => Boolean(expanded[key()])
     const selected = () => Boolean(props.dir) && pathKey(props.dir) === key()
     const listing = () => state()?.listing
 
@@ -281,7 +284,7 @@ export default function DirPicker(props: Props) {
     )
   }
 
-  const root = () => nodes()['']
+  const root = () => nodes['']
 
   return (
     <div class={p.panel}>

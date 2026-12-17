@@ -86,7 +86,9 @@ const renderFooter = () => {
         </button>
         <Button
           loading={store.starting()}
-          disabled={!store.preview() || !selectedInstance()}
+          disabled={
+            !store.preview() || !selectedInstance() || (store.checkingToken() && !store.token().trim())
+          }
           onClick={() => void startFlomoImport()}
         >
           开始导入
@@ -130,15 +132,13 @@ export default function ImportModal() {
   // 预览出现后，实例列表变化时确保默认选中一个实例
   createEffect(
     () => {
-      if (!store.expanded() || !store.preview()) return null
-      return {
-        list: appStore.instances(),
-        loading: appStore.loading(),
-        current: store.selectedId(),
-        jobStatus: store.job()?.status,
-      }
+      if (!store.expanded() || !store.preview() || store.selectedId() || running()) return
+      const list = appStore.instances()
+      return (list.find((item) => item.healthy) ?? list[0])?.id
     },
-    () => store.ensureDefaultInstance(),
+    (id) => {
+      if (id) selectFlomoInstance(id)
+    },
   )
 
   const onSavedNewInstance = () => {
@@ -334,6 +334,9 @@ export default function ImportModal() {
                   }
                   onInput={(e) => store.setToken(e.currentTarget.value)}
                 />
+                <Show when={store.checkingToken()}>
+                  <span class={u.badge}>查询令牌中…</span>
+                </Show>
                 <Show when={store.hasToken()}>
                   <span class={u.badge}>已保存令牌</span>
                 </Show>

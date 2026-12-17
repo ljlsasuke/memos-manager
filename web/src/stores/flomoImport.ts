@@ -1,4 +1,4 @@
-import { createEffect, createSignal } from 'solid-js'
+import { createDeferred, createEffect, createSignal, refresh } from 'solid-js'
 
 import type { FlomoJob, FlomoPreview } from '@/types'
 
@@ -10,8 +10,8 @@ const JOB_POLL_MS = 500
 
 const [preview, setPreview] = createSignal<FlomoPreview | null>(null)
 const [uploading, setUploading] = createSignal(false)
-const [selectedId, setSelectedId] = createSignal('')
-const [hasToken, setHasToken] = createSignal(false)
+const [selection, setSelection] = createSignal({ id: '' })
+const selectedId = () => selection().id
 const [token, setToken] = createSignal('')
 const [rememberToken, setRememberToken] = createSignal(true)
 const [skipDuplicates, setSkipDuplicates] = createSignal(true)
@@ -30,27 +30,30 @@ const [expanded, setExpanded] = createSignal(false)
 let initialized = false
 let pollGeneration = 0
 
-function checkToken(id: string): void {
-  if (!id) {
-    setHasToken(false)
-    return
-  }
-  void flomoApi
-    .tokenStatus(id)
-    .then((res) => {
-      if (selectedId() === id) setHasToken(res.hasToken)
-      return undefined
-    })
-    .catch(() => {
-      if (selectedId() === id) setHasToken(false)
-    })
+// 查询不阻塞实例切换。每次选择都有独立身份，A → B → A 也不会复用旧结果。
+const tokenStatus = createDeferred(
+  async () => {
+    const target = selection()
+    if (!target.id) return null
+    try {
+      const { hasToken } = await flomoApi.tokenStatus(target.id)
+      return { target, hasToken }
+    } catch {
+      return { target, hasToken: false }
+    }
+  },
+  { loadingValue: null },
+)
+
+const checkingToken = () => Boolean(selectedId()) && tokenStatus()?.target !== selection()
+const hasToken = () => {
+  const status = tokenStatus()
+  return status?.target === selection() && status.hasToken
 }
 
 export function selectFlomoInstance(id: string): void {
-  setSelectedId(id)
+  setSelection({ id })
   setToken('')
-  setHasToken(false)
-  checkToken(id)
 }
 
 function notifyJobFinished(finished: FlomoJob): void {
@@ -102,10 +105,7 @@ export function initFlomoStore(): void {
     .currentJob()
     .then((current) => {
       if (!current) return undefined
-      if (current.instanceId) {
-        setSelectedId(current.instanceId)
-        checkToken(current.instanceId)
-      }
+      if (current.instanceId && !selectedId()) setSelection({ id: current.instanceId })
       // 只有仍在运行的任务才接续到界面（收起态胶囊）；已结束的任务不回显到弹窗
       if (current.status === 'running') {
         setActiveJobId(current.id)
@@ -116,14 +116,6 @@ export function initFlomoStore(): void {
       return undefined
     })
     .catch(() => undefined)
-}
-
-/** 目标实例默认选择：优先运行中，其次第一个 */
-export function ensureDefaultFlomoInstance(): void {
-  if (selectedId() || job()?.status === 'running') return
-  const list = appStore.instances()
-  if (!list.length) return
-  selectFlomoInstance((list.find((item) => item.healthy) ?? list[0]!).id)
 }
 
 /** 导入进行中（提交请求/任务运行/等待结果确认） */
@@ -176,6 +168,7 @@ export async function startFlomoImport(): Promise<void> {
   const inst = appStore.instances().find((item) => item.id === selectedId())
   if (!currentPreview || !inst) return
   const rawToken = token().trim()
+  if (!rawToken && checkingToken()) return
   if (!rawToken && !hasToken()) {
     toast.error('请先填写 Memos Access Token')
     return
@@ -184,15 +177,16 @@ export async function startFlomoImport(): Promise<void> {
   setCancelling(false)
   setStarting(true)
   try {
+    const remember = rememberToken()
     const { jobId } = await flomoApi.startImport({
       sessionId: currentPreview.sessionId,
       instanceId: inst.id,
       ...(rawToken ? { token: rawToken } : {}),
-      rememberToken: rememberToken(),
+      rememberToken: remember,
       timezoneOffsetMinutes: timezoneOffset(),
       skipDuplicates: skipDuplicates(),
     })
-    if (rawToken && rememberToken()) setHasToken(true)
+    if (rawToken && remember) refresh(tokenStatus)
     // 确认导入后丢弃预览与表单状态：进度视图只依赖任务本身
     setPreview(null)
     setToken('')
@@ -232,6 +226,7 @@ export const flomoImportStore = {
   uploading,
   selectedId,
   hasToken,
+  checkingToken,
   token,
   rememberToken,
   skipDuplicates,
@@ -249,7 +244,6 @@ export const flomoImportStore = {
   clearError: () => setError(null),
   reportError: (message: string) => setError(message),
   init: initFlomoStore,
-  ensureDefaultInstance: ensureDefaultFlomoInstance,
   selectInstance: selectFlomoInstance,
   openFile: openFlomoImport,
   startImport: startFlomoImport,
